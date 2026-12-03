@@ -11,7 +11,8 @@
     "check:maths": "node scripts/check-maths.js",
     "check:swim": "node scripts/check-swim.js",
     "check:wiki": "node scripts/check-wiki.js",
-    "check:today": "node scripts/check-today.js"
+    "check:today": "node scripts/check-today.js",
+    "check:pacte": "node scripts/check-pacte.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.114.0",

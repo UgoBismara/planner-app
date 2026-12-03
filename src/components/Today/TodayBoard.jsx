@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  CalendarClock,
   Check,
   Feather,
   Flame,
@@ -15,6 +16,7 @@ import {
   Sun,
   Swords,
   Repeat,
+  Rocket,
   Lightbulb,
   Trash2,
   Undo2,
@@ -65,6 +67,9 @@ import {
   hasRoom,
   fitPriority,
   sortByRank,
+  WORK_WEEK,
+  repeatLabel,
+  repeatDays,
 } from '../../data/today';
 import {
   QUESTS_KEY,
@@ -140,6 +145,7 @@ export default function TodayBoard() {
       .map((g) => goalAsTask(g, key)),
   ];
   const dayTasks = listOn(todayKey);
+  const tomorrowList = sortByRank(listOn(tomorrowKey)).sort((a, b) => Number(b.boss) - Number(a.boss));
 
   // Places : une catégorie pleine refuse les nouvelles tâches de ce jour-là
   const roomOn = (key, area, priority, exceptId = null) =>
@@ -362,11 +368,23 @@ export default function TodayBoard() {
       tasks: s.tasks.map((t) => (t.recurringId === id ? { ...t, recurringId: null } : t)),
     }));
 
-  const addTask = (draft) =>
-    setTasks((list) => {
-      const task = makeTask(draft);
-      const next = [...list, task];
-      return task.boss && task.date ? setBoss(next.map((t) => (t.id === task.id ? { ...t, boss: false } : t)), task.id) : next;
+  // repeat : 'daily', 'weekdays' ou 'weekly' pour une tâche qui revient
+  const addTask = ({ repeat = null, ...draft }) =>
+    update((s) => {
+      const date = repeat && !draft.date ? todayKey : draft.date;
+      const task = makeTask({ ...draft, date });
+      let next = [...s.tasks, task];
+      if (task.boss && task.date) next = setBoss(next.map((t) => (t.id === task.id ? { ...t, boss: false } : t)), task.id);
+      const days = repeat ? repeatDays(repeat, date) : [];
+      if (!days.length) return { ...s, tasks: next };
+      const rec = makeRecurring({ text: task.text, area: task.area, priority: task.priority, days });
+      return {
+        ...s,
+        recurring: [...s.recurring, rec],
+        // La tâche du jour compte comme première occurrence
+        recurringGen: { ...s.recurringGen, [date]: [...(s.recurringGen[date] ?? []), rec.id] },
+        tasks: next.map((t) => (t.id === task.id ? { ...t, recurringId: rec.id } : t)),
+      };
     });
 
   // ── Préparer une journée (le matin pour aujourd'hui, le soir pour demain) ──
@@ -405,7 +423,7 @@ export default function TodayBoard() {
     onMove: move,
     onPatch: patchTask,
     onRemove: removeTask,
-    onUnpick: (id) => setPicked(goalIdOf(id), false),
+    onUnpick: (task) => setPicked(task.goalId, false, task.date ?? todayKey),
     onToggleStep,
     onAddStep,
     onRemoveStep,
@@ -532,6 +550,37 @@ export default function TodayBoard() {
       )}
 
       <div className="td-folds">
+      {/* Demain, déjà prévu : on le voit, on le modifie, ou on le ramène à aujourd'hui */}
+      {(tomorrowList.length > 0 || review) && (
+        <Fold
+          icon={<CalendarClock size={15} />}
+          title="Demain"
+          count={tomorrowList.filter((t) => !t.done).length}
+          className="td-tomorrow-fold"
+        >
+          {tomorrowList.length === 0 ? (
+            <p className="td-muted">Rien de prévu pour l’instant.</p>
+          ) : (
+            PRIORITIES.map((p) => {
+              const list = tomorrowList.filter((t) => groupOf(t) === p.id);
+              if (!list.length) return null;
+              return (
+                <div key={p.id} className={`td-tomorrow-group ${p.id}`}>
+                  <h4 className="td-tomorrow-title">{p.label}</h4>
+                  <ul className="td-list">
+                    {list.map((t) => (
+                      <TaskRow key={t.id} task={t} inbox {...rowProps} />
+                    ))}
+                  </ul>
+                </div>
+              );
+            })
+          )}
+          <button className="td-small-btn td-fold-action" onClick={() => openPrepare(tomorrowKey)}>
+            <Sun size={13} /> Préparer demain
+          </button>
+        </Fold>
+      )}
       {unpickedGoals.length > 0 && (
         <Fold
           icon={<Pin size={15} />}
@@ -650,13 +699,9 @@ export default function TodayBoard() {
           settings={settings}
           roomFor={(area, p, exceptId) => roomOn(prepareKey, area, p, exceptId)}
           onPlan={(id, p) => planTask(id, prepareKey, p)}
-          onPriority={(id, p) => patchTask(id, { priority: p })}
           onUnplan={(t) => (t.isGoal ? setPicked(t.goalId, false, prepareKey) : move(t.id, null))}
           onBoss={toggleBoss}
           onPickGoal={(g, p) => pickGoal(g, prepareKey, p)}
-          onGoalPriority={(t, p) =>
-            writeGoalsOn(parseDateKey(prepareKey), (list) => list.map((g) => (g.id === t.goalId ? { ...g, priority: p } : g)))
-          }
           onIdea={taskToIdea}
           onRemove={removeTask}
           onAdd={addTask}
@@ -973,6 +1018,7 @@ function QuickAdd({ defaultArea, todayKey, tomorrowKey, hasBoss, settings, roomF
   const [area, setArea] = useState(defaultArea);
   const [when, setWhen] = useState('today');
   const [priority, setPriority] = useState(DEFAULT_PRIORITY);
+  const [repeat, setRepeat] = useState('once');
 
   const parsed = parseQuickAdd(text);
   const target = fixedKey ? 'fixed' : parsed.when ?? when;
@@ -993,9 +1039,11 @@ function QuickAdd({ defaultArea, todayKey, tomorrowKey, hasBoss, settings, roomF
       date,
       boss: parsed.boss && !!date,
       priority,
+      repeat: repeat === 'once' ? null : repeat,
       ...extra,
     });
     setText('');
+    setRepeat('once');
   };
   const submit = (e) => {
     e.preventDefault();
@@ -1036,6 +1084,15 @@ function QuickAdd({ defaultArea, todayKey, tomorrowKey, hasBoss, settings, roomF
           ]}
         />
         )}
+        <Segmented
+          value={repeat}
+          onChange={setRepeat}
+          options={[
+            { value: 'once', label: 'Une fois' },
+            { value: 'daily', label: 'Chaque jour' },
+            { value: 'weekly', label: 'Chaque semaine' },
+          ]}
+        />
         {!hasBoss && !parsed.boss && !blocked && <span className="td-add-tip">« ! » pour en faire le boss</span>}
       </div>
       )}
@@ -1051,7 +1108,7 @@ function QuickAdd({ defaultArea, todayKey, tomorrowKey, hasBoss, settings, roomF
                 En « {lower.short} »
               </button>
             )}
-            <button type="button" className="td-small-btn" onClick={() => add({ date: null, boss: false })}>
+            <button type="button" className="td-small-btn" onClick={() => add({ date: null, boss: false, repeat: null })}>
               <Inbox size={13} /> Plus tard
             </button>
           </div>
@@ -1145,7 +1202,7 @@ function TaskRow({
             </span>
           )}
         </button>
-        {inbox && (
+        {inbox && !task.isGoal && (
           <button
             className="td-small-btn"
             disabled={!canMove(task, todayKey)}
@@ -1215,7 +1272,7 @@ function TaskRow({
                 Objectif de la Semaine{task.linked ? ', relié à une quête' : ''}
               </span>
               {!task.done && (
-                <button className="td-small-btn" onClick={() => onUnpick(task.id)}>
+                <button className="td-small-btn" onClick={() => onUnpick(task)}>
                   Retirer de la journée
                 </button>
               )}
@@ -1250,8 +1307,33 @@ function TaskRow({
             </form>
           </div>
           {(repeatOpen || rec) && (
+            <div className="td-repeat-box">
+            <div className="td-edit-row">
+              <span className="td-muted td-repeat-label">
+                <Repeat size={12} /> {rec ? repeatLabel(rec.days) : 'Revient…'}
+              </span>
+              <Segmented
+                value={
+                  !rec
+                    ? null
+                    : rec.days.length === 7
+                      ? 'daily'
+                      : rec.days.length === 5 && WORK_WEEK.every((d) => rec.days.includes(d))
+                        ? 'weekdays'
+                        : rec.days.length === 1
+                          ? 'weekly'
+                          : null
+                }
+                onChange={(kind) => onRepeat(task, repeatDays(kind, task.date ?? todayKey))}
+                options={[
+                  { value: 'daily', label: 'Chaque jour' },
+                  { value: 'weekdays', label: 'En semaine' },
+                  { value: 'weekly', label: 'Chaque semaine' },
+                ]}
+              />
+            </div>
             <div className="td-edit-row td-repeat">
-              <span className="td-muted">Revient le</span>
+              <span className="td-muted">ou les</span>
               <div className="td-weekdays small">
                 {WEEKDAYS.map((d, i) => {
                   const on = rec?.days.includes(i) ?? false;
@@ -1270,6 +1352,12 @@ function TaskRow({
                   );
                 })}
               </div>
+              {rec && (
+                <button className="td-link" onClick={() => onRepeat(task, [])}>
+                  Ne plus répéter
+                </button>
+              )}
+            </div>
             </div>
           )}
           <div className="td-edit-row">
@@ -1297,7 +1385,7 @@ function TaskRow({
                 {canMove(task, tomorrowKey) ? 'Demain' : 'Demain · plein'}
               </button>
             )}
-            {!inbox && (
+            {task.date && (
               <button className="td-small-btn" onClick={() => onMove(task.id, null)}>
                 <Inbox size={13} /> Plus tard
               </button>
@@ -1315,9 +1403,16 @@ function TaskRow({
 }
 
 // ── Préparer une journée ─────────────────────────────────────────
-// Le matin pour aujourd'hui, ou le soir (après le bilan) pour demain : on part de ce
-// qui est déjà prévu, on pioche dans ce qui traîne, les objectifs et « À planifier »,
-// et chaque tâche reçoit sa catégorie. Tout s'applique tout de suite.
+// Le matin pour aujourd'hui, ou le soir (après le bilan) pour demain. Une question par
+// écran : trier ce qui reste d'hier, remplir chaque catégorie dans la limite de ses
+// places, choisir le boss, puis voir la journée d'un coup d'œil. Tout s'applique tout
+// de suite : fermer en cours de route ne perd rien.
+const PREP_QUESTIONS = {
+  must: 'Ce qui doit être fait aujourd’hui, quoi qu’il arrive.',
+  should: 'Ce que tu aimerais faire si la journée le permet.',
+  could: 'Le bonus : sans regret si ça saute.',
+};
+
 function PreparePanel({
   dayKey,
   isToday,
@@ -1329,142 +1424,319 @@ function PreparePanel({
   settings,
   roomFor,
   onPlan,
-  onPriority,
   onUnplan,
   onBoss,
   onPickGoal,
-  onGoalPriority,
   onIdea,
   onRemove,
   onAdd,
   onClose,
   onDone,
 }) {
-  const mustCount = planned.filter((t) => t.boss || priorityOf(t) === 'must').length;
-  const hasBoss = planned.some((t) => t.boss);
-  const order = (list) => PRIORITIES.flatMap((p) => list.filter((t) => (t.boss ? 'must' : priorityOf(t)) === p.id));
-
-  const pickRow = (t, onPick, { stale = false } = {}) => (
-    <div key={t.id} className="td-prep-row">
-      <span className="td-prep-text">
-        {inbox.includes(t) && <span className={`td-area-dot ${areaOf(t)}`} />}
-        {t.text}
-        {stale && <span className="td-postponed">↻{t.postponed}</span>}
-      </span>
-      <div className="td-prep-actions">
-        <Segmented value={null} onChange={onPick} options={priorityOptions((p) => roomFor(areaOf(t), p, t.id))} />
-        {stale && (
-          <>
-            <button className="td-small-btn ghost" onClick={() => onIdea(t.id)} aria-label="En idée" title="En idée">
-              <Lightbulb size={14} />
-            </button>
-            <button className="td-small-btn ghost" onClick={() => onRemove(t.id)} aria-label="Je lâche" title="Je lâche">
-              <Trash2 size={14} />
-            </button>
-          </>
-        )}
-      </div>
-    </div>
-  );
+  // Les étapes sont fixées à l'ouverture : le tri n'existe que s'il y a de quoi trier
+  const [triIds] = useState(() => overdue.map((t) => t.id));
+  const [steps] = useState(() => [...(triIds.length ? ['tri'] : []), 'must', 'should', 'could', 'boss', 'go']);
+  const [step, setStep] = useState(0);
+  const current = steps[step];
+  const next = () => setStep((s) => Math.min(s + 1, steps.length - 1));
+  const back = () => setStep((s) => Math.max(s - 1, 0));
+  const dayLabel = isToday ? 'aujourd’hui' : 'demain';
 
   return (
     <div className="td-overlay" onClick={onClose}>
-      <div className="td-panel" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Préparer la journée">
-        <div className="td-panel-head">
-          <h3>
-            <Sun size={17} /> {isToday ? 'Préparer aujourd’hui' : `Préparer demain, ${longDate(dayKey)}`}
-          </h3>
+      <div className="td-panel pf" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Préparer la journée">
+        <div className="pf-head">
+          <div className="pf-progress" aria-label={`Étape ${step + 1} sur ${steps.length}`}>
+            {steps.map((s, i) => (
+              <i key={s} className={i < step ? 'done' : i === step ? 'on' : ''} />
+            ))}
+          </div>
           <button className="td-icon-btn" onClick={onClose} aria-label="Fermer">
             <X size={18} />
           </button>
         </div>
-
-        <p className="td-muted">
-          {planned.length} tâche{planned.length > 1 ? 's' : ''} prévue{planned.length > 1 ? 's' : ''}
-          {mustCount > 0 && ` · ${mustCount} absolument`}
-          {mustCount > MAX_MUST && (
-            <span className="td-group-warn"> · plus de {MAX_MUST} : tout est vraiment absolu ?</span>
-          )}
+        <p className="pf-kicker">
+          <Sun size={13} /> {isToday ? 'Préparer aujourd’hui' : `Préparer demain, ${longDate(dayKey)}`}
         </p>
 
-        <QuickAdd
-          defaultArea={defaultArea}
-          todayKey={dayKey}
-          tomorrowKey={dayKey}
-          hasBoss={hasBoss}
-          settings={settings}
-          roomFor={(area, p) => roomFor(area, p)}
-          onAdd={onAdd}
-          fixedKey={dayKey}
-        />
+        <div className="pf-body" key={current}>
+          {current === 'tri' && (
+            <TriStep
+              ids={triIds}
+              overdue={overdue}
+              dayLabel={dayLabel}
+              roomFor={roomFor}
+              onPlan={onPlan}
+              onLater={onUnplan}
+              onIdea={onIdea}
+              onRemove={onRemove}
+              onFinished={next}
+            />
+          )}
+          {['must', 'should', 'could'].includes(current) && (
+            <SlotStep
+              priority={current}
+              planned={planned}
+              goals={goals}
+              inbox={inbox}
+              defaultArea={defaultArea}
+              settings={settings}
+              roomFor={roomFor}
+              onPlan={onPlan}
+              onUnplan={onUnplan}
+              onPickGoal={onPickGoal}
+              onAdd={(draft) => onAdd({ ...draft, date: dayKey })}
+            />
+          )}
+          {current === 'boss' && <BossStep planned={planned} onBoss={onBoss} dayLabel={dayLabel} />}
+          {current === 'go' && <RecapStep planned={planned} dayLabel={dayLabel} />}
+        </div>
 
-        {planned.length > 0 && (
-          <>
-            <h4 className="td-panel-sub">Prévu</h4>
-            {order(planned).map((t) => (
-              <div key={t.id} className={`td-prep-row planned${t.boss ? ' boss' : ''}`}>
-                <span className="td-prep-text">
-                  <span className={`td-area-dot ${areaOf(t)}`} />
-                  {t.isGoal && <Pin size={12} className="td-goal-pin" />}
-                  {t.recurringId && <Repeat size={12} className="td-rec-icon" />}
-                  {t.text}
-                </span>
-                <div className="td-prep-actions">
-                  <Segmented
-                    value={t.boss ? 'must' : priorityOf(t)}
-                    onChange={(p) => (t.isGoal ? onGoalPriority(t, p) : onPriority(t.id, p))}
-                    options={priorityOptions((p) => roomFor(areaOf(t), p, t.id))}
-                  />
-                  {!t.isGoal && (
-                    <button
-                      className={`td-small-btn ghost td-boss-toggle${t.boss ? ' on' : ''}`}
-                      onClick={() => onBoss(t.id)}
-                      aria-label={t.boss ? 'Retirer le boss' : 'En faire le boss'}
-                      title={t.boss ? 'Boss du jour' : 'En faire le boss'}
-                    >
-                      <Swords size={14} />
-                    </button>
-                  )}
-                  <button className="td-small-btn ghost" onClick={() => onUnplan(t)} aria-label="Pas ce jour-là" title="Pas ce jour-là">
-                    <X size={14} />
-                  </button>
-                </div>
-              </div>
-            ))}
-            {!hasBoss && planned.some((t) => !t.isGoal) && (
-              <p className="td-muted">Touche <Swords size={12} /> pour choisir le boss : la tâche qui rend la journée réussie.</p>
-            )}
-          </>
-        )}
-
-        {overdue.length > 0 && (
-          <>
-            <h4 className="td-panel-sub">Restées d’avant</h4>
-            {overdue.map((t) => pickRow(t, (p) => onPlan(t.id, p), { stale: isStale(t) }))}
-          </>
-        )}
-
-        {goals.length > 0 && (
-          <>
-            <h4 className="td-panel-sub">Objectifs de la Semaine</h4>
-            {goals.map((g) => pickRow(g, (p) => onPickGoal(g, p)))}
-          </>
-        )}
-
-        {inbox.length > 0 && (
-          <>
-            <h4 className="td-panel-sub">À planifier</h4>
-            {inbox.map((t) => pickRow(t, (p) => onPlan(t.id, p), { stale: isStale(t) }))}
-          </>
-        )}
-
-        <div className="td-panel-foot">
-          <button className="btn-primary" onClick={onDone}>
-            C’est parti
-          </button>
+        <div className="pf-foot">
+          {step > 0 ? (
+            <button className="btn-secondary" onClick={back}>
+              Retour
+            </button>
+          ) : (
+            <span />
+          )}
+          {current === 'go' ? (
+            <button className="btn-primary pf-go" onClick={onDone}>
+              <Rocket size={16} /> C’est parti
+            </button>
+          ) : (
+            <button className="btn-primary" onClick={next}>
+              {current === 'tri' ? 'Passer le tri' : 'Suivant'} <ArrowRight size={15} />
+            </button>
+          )}
         </div>
       </div>
     </div>
+  );
+}
+
+// Étape 1 : ce qui reste d'avant, une carte à la fois
+function TriStep({ ids, overdue, dayLabel, roomFor, onPlan, onLater, onIdea, onRemove, onFinished }) {
+  // Les cartes déjà traitées ont quitté « overdue »
+  const left = ids.map((id) => overdue.find((t) => t.id === id)).filter(Boolean);
+  const t = left[0];
+  useEffect(() => {
+    if (!t) onFinished();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [t?.id]);
+  if (!t) return null;
+  const fit = PRIORITIES.map((p) => p.id)
+    .slice(Math.max(0, PRIORITIES.findIndex((p) => p.id === priorityOf(t))))
+    .find((p) => roomFor(areaOf(t), p, t.id));
+  return (
+    <>
+      <h3 className="pf-title">Restées d’avant</h3>
+      <p className="pf-sub">
+        {ids.length - left.length + 1} sur {ids.length} · on décide vite, sans culpabiliser.
+      </p>
+      <div className="pf-card" key={t.id}>
+        <span className={`pf-card-area ${areaOf(t)}`}>{areaOf(t) === 'taff' ? 'Taff' : 'Perso'}</span>
+        <p className="pf-card-text">{t.text}</p>
+        {isStale(t) && <p className="pf-card-stale">Reportée {t.postponed} fois. Encore utile ?</p>}
+        <div className="pf-card-actions">
+          <button className="pf-choice main" disabled={!fit} onClick={() => onPlan(t.id, fit)}>
+            <ArrowRight size={15} /> {fit ? `Je la fais ${dayLabel}` : 'Journée pleine'}
+          </button>
+          <button className="pf-choice" onClick={() => onLater(t)}>
+            <Inbox size={15} /> Plus tard
+          </button>
+          <button className="pf-choice" onClick={() => onIdea(t.id)}>
+            <Lightbulb size={15} /> En idée
+          </button>
+          <button className="pf-choice" onClick={() => onRemove(t.id)}>
+            <Trash2 size={15} /> Je lâche
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+// Étapes 2 à 4 : remplir une catégorie dans la limite de ses places
+function SlotStep({ priority, planned, goals, inbox, defaultArea, settings, roomFor, onPlan, onUnplan, onPickGoal, onAdd }) {
+  const p = PRIORITIES.find((x) => x.id === priority);
+  const Icon = GROUP_ICONS[priority];
+  const max = limitOf(settings, priority);
+  const placed = planned.filter((t) => groupOf(t) === priority);
+  const [text, setText] = useState('');
+  const [area, setArea] = useState(defaultArea);
+  const [showAll, setShowAll] = useState(false);
+  const canAdd = roomFor(area, priority);
+
+  const count = (a) => placed.filter((t) => areaOf(t) === a).length;
+  const pool = [...goals.map((g) => ({ ...g, isGoal: true })), ...inbox];
+  const shown = showAll ? pool : pool.slice(0, 8);
+
+  const submit = (e) => {
+    e.preventDefault();
+    const parsed = parseQuickAdd(text);
+    if (!parsed.text || !roomFor(parsed.area ?? area, priority)) return;
+    onAdd({ text: parsed.text, area: parsed.area ?? area, priority });
+    setText('');
+  };
+
+  return (
+    <div className={`pf-slot-step ${priority}`}>
+      <h3 className="pf-title">
+        <span className="td-group-icon">
+          <Icon size={15} />
+        </span>
+        {p.label}
+      </h3>
+      <p className="pf-sub">{PREP_QUESTIONS[priority]}</p>
+
+      <div className="pf-counters">
+        {AREAS.map((a) => {
+          const n = count(a.id);
+          const limit = max ?? MAX_MUST;
+          return (
+            <span key={a.id} className={`pf-counter${n >= limit ? ' full' : ''}${!max && n > MAX_MUST ? ' over' : ''}`}>
+              <span className={`td-area-dot ${a.id}`} /> {a.label}
+              <span className="td-slots">
+                {Array.from({ length: Math.max(limit, n) }, (_, i) => (
+                  <i key={i} className={i >= limit ? 'over' : i < n ? 'on' : ''} />
+                ))}
+              </span>
+            </span>
+          );
+        })}
+      </div>
+      {!max && AREAS.some((a) => count(a.id) > MAX_MUST) && (
+        <p className="td-group-warn">Plus de {MAX_MUST} absolument : tout est vraiment absolu ?</p>
+      )}
+
+      <ul className="pf-placed">
+        {placed.map((t) => (
+          <li key={t.id} className={t.boss ? 'boss' : ''}>
+            <span className={`td-area-dot ${areaOf(t)}`} />
+            <span className="pf-placed-text">
+              {t.boss && <Swords size={12} className="pf-boss-icon" />}
+              {t.isGoal && <Pin size={12} className="td-goal-pin" />}
+              {t.recurringId && <Repeat size={12} className="td-rec-icon" />}
+              {t.text}
+            </span>
+            <button className="td-small-btn ghost" onClick={() => onUnplan(t)} aria-label="Retirer de la journée">
+              <X size={14} />
+            </button>
+          </li>
+        ))}
+        {placed.length === 0 && <li className="pf-placed-empty">Rien pour l’instant</li>}
+      </ul>
+
+      <form className="pf-add" onSubmit={submit}>
+        <input
+          className="td-add-input"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          placeholder={canAdd ? 'Ajouter ici…' : 'Plus de place côté ' + (area === 'taff' ? 'taff' : 'perso')}
+          disabled={!canAdd}
+          aria-label={`Ajouter dans ${p.label}`}
+        />
+        <Segmented value={area} onChange={setArea} options={AREAS.map((a) => ({ value: a.id, label: a.label }))} />
+      </form>
+
+      {pool.length > 0 && (
+        <div className="pf-pool">
+          <p className="pf-pool-title">Piocher dans tes objectifs et « À planifier »</p>
+          <div className="pf-chips">
+            {shown.map((t) => {
+              const ok = roomFor(areaOf(t), priority, t.id);
+              return (
+                <button
+                  key={t.id}
+                  className="pf-chip"
+                  disabled={!ok}
+                  title={ok ? undefined : 'Plus de place'}
+                  onClick={() => (t.isGoal ? onPickGoal(t, priority) : onPlan(t.id, priority))}
+                >
+                  {t.isGoal ? <Pin size={11} className="td-goal-pin" /> : <span className={`td-area-dot ${areaOf(t)}`} />}
+                  {t.text}
+                  {isStale(t) && <span className="td-postponed">↻{t.postponed}</span>}
+                  <Plus size={12} className="pf-chip-plus" />
+                </button>
+              );
+            })}
+            {pool.length > shown.length && (
+              <button className="pf-chip more" onClick={() => setShowAll(true)}>
+                + {pool.length - shown.length} autres
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Étape 5 : le boss, la tâche qui rend la journée réussie
+function BossStep({ planned, onBoss, dayLabel }) {
+  const candidates = PRIORITIES.flatMap((p) => planned.filter((t) => !t.isGoal && groupOf(t) === p.id));
+  return (
+    <>
+      <h3 className="pf-title">
+        <span className="td-group-icon pf-boss-chip">
+          <Swords size={15} />
+        </span>
+        Le boss
+      </h3>
+      <p className="pf-sub">Si tu ne fais qu’une chose {dayLabel}, laquelle rendrait la journée réussie ?</p>
+      {candidates.length === 0 ? (
+        <p className="pf-placed-empty">Ajoute d’abord une tâche, le boss se choisit parmi elles.</p>
+      ) : (
+        <div className="pf-boss-list">
+          {candidates.map((t) => (
+            <button key={t.id} className={`pf-boss${t.boss ? ' on' : ''}`} onClick={() => onBoss(t.id)}>
+              <span className={`td-area-dot ${areaOf(t)}`} />
+              <span>{t.text}</span>
+              {t.boss && <Swords size={15} />}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+// Étape 6 : la journée d'un coup d'œil
+function RecapStep({ planned, dayLabel }) {
+  const boss = planned.find((t) => t.boss);
+  const total = planned.length;
+  const must = planned.filter((t) => groupOf(t) === 'must').length;
+  return (
+    <>
+      <h3 className="pf-title">Ta journée</h3>
+      <p className="pf-sub">
+        {total === 0
+          ? `Rien de prévu ${dayLabel}. Une journée libre, c’est permis aussi.`
+          : `${total} tâche${total > 1 ? 's' : ''}, dont ${must} absolument. ${
+              total <= 8 ? 'Une journée faisable.' : 'C’est beaucoup : tout ne se fera peut-être pas, et c’est normal.'
+            }`}
+      </p>
+      {boss && (
+        <div className="pf-recap-boss">
+          <Swords size={14} /> <span>{boss.text}</span>
+        </div>
+      )}
+      {PRIORITIES.map((p) => {
+        const list = planned.filter((t) => groupOf(t) === p.id && !t.boss);
+        if (!list.length) return null;
+        return (
+          <div key={p.id} className={`pf-recap-group ${p.id}`}>
+            <h4>{p.label}</h4>
+            {list.map((t) => (
+              <p key={t.id}>
+                <span className={`td-area-dot ${areaOf(t)}`} /> {t.text}
+              </p>
+            ))}
+          </div>
+        );
+      })}
+    </>
   );
 }
 
@@ -1771,13 +2043,13 @@ function SettingsPanel({ settings, recurring, onDeleteRecurring, onClose, onSave
 
         <h4 className="td-panel-sub">Tâches récurrentes</h4>
         {recurring.length === 0 ? (
-          <p className="td-muted">Aucune. Ouvre une tâche puis « Répéter » pour qu’elle revienne certains jours.</p>
+          <p className="td-muted">Aucune. En ajoutant une tâche, choisis « Chaque jour » ou « Chaque semaine » ; ou ouvre une tâche puis « Répéter ».</p>
         ) : (
           recurring.map((r) => (
             <div key={r.id} className="td-mini-row">
               <span className={`td-area-dot ${r.area}`} />
               <span className="td-mini-text">{r.text}</span>
-              <span className="td-muted">{r.days.map((d) => WEEKDAYS[d]).join(' ')}</span>
+              <span className="td-muted">{repeatLabel(r.days)}</span>
               <button className="td-small-btn ghost" onClick={() => onDeleteRecurring(r.id)} aria-label="Ne plus répéter">
                 <Trash2 size={14} />
               </button>

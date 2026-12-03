@@ -24,7 +24,11 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
       const open = list.find((c) => 'focus' in c);
-      if (open) return open.focus();
+      if (open) {
+        // L'appli déjà ouverte passe sur l'onglet visé (ex. /?tab=pacte)
+        open.postMessage({ type: 'open-url', url });
+        return open.focus();
+      }
       return self.clients.openWindow(url);
     }),
   );

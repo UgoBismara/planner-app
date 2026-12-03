@@ -229,6 +229,24 @@ export const makeRecurring = ({ text, area, priority, days }) => ({
   days: [...days].sort(),
 });
 
+// Raccourcis de récurrence : chaque jour, en semaine (lundi à vendredi), ou une fois
+// par semaine le jour de la tâche
+export const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+export const WORK_WEEK = [0, 1, 2, 3, 4];
+const DAY_NAMES = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+const sameDays = (a, b) => a.length === b.length && b.every((d) => a.includes(d));
+
+export const repeatLabel = (days = []) => {
+  if (sameDays(days, ALL_DAYS)) return 'Tous les jours';
+  if (sameDays(days, WORK_WEEK)) return 'En semaine';
+  if (days.length === 1) return `Chaque ${DAY_NAMES[days[0]]}`;
+  return [...days].sort().map((d) => DAY_NAMES[d].slice(0, 3)).join(', ');
+};
+
+// Jours de répétition d'un raccourci, pour une tâche posée le jour `key`
+export const repeatDays = (kind, key) =>
+  kind === 'daily' ? ALL_DAYS : kind === 'weekdays' ? WORK_WEEK : kind === 'weekly' ? [weekdayIndex(parseDateKey(key))] : [];
+
 // Pose les tâches récurrentes du jour qui ne l'ont pas encore été. Renvoie l'état
 // tel quel s'il n'y a rien à faire.
 export function ensureRecurring(state, key) {

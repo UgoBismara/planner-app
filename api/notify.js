@@ -14,6 +14,7 @@ import webpush from 'web-push';
 import { TODAY_KEY } from '../src/data/today.js';
 import { PUSH_KEY, PUSH_LOG_KEY, parisNow, dueNotifications, recordSent } from '../src/data/pushPlan.js';
 import { parisClock, plannerWeekKey, eventsOn, dueEventReminders } from '../src/data/eventReminders.js';
+import { PACTE_KEY, normalizePacte, dayActivities, riskActivities, duePacteNotifications } from '../src/data/pacte.js';
 
 const PROJECT = 'planner-app-83b8b';
 const API_KEY = 'AIzaSyAXdi1h53I67xY4EZ0oHKtI6wtmoXR6hM8';
@@ -92,13 +93,14 @@ export default async function handler(req, res) {
 
     const now = parisNow();
     const clock = parisClock();
-    const [state, log, weekData, recurring, exceptions, overrides] = await Promise.all([
+    const [state, log, weekData, recurring, exceptions, overrides, pacteRaw] = await Promise.all([
       readDoc(TODAY_KEY, null),
       readDoc(PUSH_LOG_KEY, {}),
       readDoc(plannerWeekKey(clock.date), []),
       readDoc('planner_recurring', []),
       readDoc('planner_recurring_exceptions', []),
       readDoc('planner_recurring_overrides', {}),
+      readDoc(PACTE_KEY, null),
     ]);
     const due = dueNotifications(state, now, log);
     // Rappels d'événements : réglables dans l'onglet Aujourd'hui (actifs par défaut, 15 min)
@@ -106,6 +108,13 @@ export default async function handler(req, res) {
     if (settings.eventReminders !== false) {
       const events = eventsOn(clock.date, clock.isoDay, { weekData, recurring, exceptions, overrides });
       due.push(...dueEventReminders(events, clock.minutes, Number(settings.eventLead) || 15, log[now.key] ?? []));
+    }
+    // Pacte : sceller la journée le soir, et le plan le matin d'une soirée à risque
+    const pacte = normalizePacte(pacteRaw);
+    if (pacte.signedOn) {
+      const acts = dayActivities(clock.date, clock.isoDay, { weekData, recurring, exceptions, overrides });
+      const risky = riskActivities(acts, pacte.riskWords).filter((a) => !pacte.risks[now.key]?.[a.id]?.dismissed);
+      due.push(...duePacteNotifications(pacte, now, log[now.key] ?? [], { risky, morningHour: settings.morningHour ?? 7 }));
     }
     if (!due.length || !subs.length) return res.status(200).json({ now, due: [] });
 

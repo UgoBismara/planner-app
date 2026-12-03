@@ -15,16 +15,21 @@ import './App.css';
 const MathsBoard = lazy(() => import('./components/Maths/MathsBoard'));
 const SwimBoard = lazy(() => import('./components/Swim/SwimBoard'));
 const CardsBoard = lazy(() => import('./components/Cards/CardsBoard'));
+const PacteBoard = lazy(() => import('./components/Pacte/PacteBoard'));
 
 // bar : visible dans la barre du haut sur ordinateur ; primary : dans la barre du bas sur
 // téléphone (4 places). Tous les autres onglets passent dans le menu « Plus ».
+// Natation est passée dans « Plus » sur téléphone pour laisser sa place au Pacte, utilisé
+// chaque jour (sa séance reste visible depuis le pilier « Bouger »).
 const TABS = [
   { id: 'today', label: 'Aujourd’hui', bar: true, primary: true },
+  { id: 'pacte', label: 'Pacte', bar: true, primary: true },
   { id: 'week', label: 'Semaine', bar: true, primary: true },
-  { id: 'swim', label: 'Natation', bar: true, primary: true },
-  { id: 'maths', label: 'Maths', bar: true },
   { id: 'cards', label: 'Wikichasse', bar: true, primary: true },
-  { id: 'ideas', label: 'Idées', bar: true },
+  // Rangés dans « Plus » partout (tri du 2026-12-03)
+  { id: 'swim', label: 'Natation' },
+  { id: 'maths', label: 'Maths' },
+  { id: 'ideas', label: 'Idées' },
   { id: 'quests', label: 'Quêtes' },
   { id: 'journal', label: 'Carnet' },
   { id: 'meals', label: 'Repas' },
@@ -32,8 +37,18 @@ const TABS = [
   { id: 'vinted', label: 'Vinted' },
 ];
 
+// Onglet demandé par l'adresse (?tab=pacte), par exemple en touchant une notification
+const tabFromUrl = (url) => {
+  try {
+    const id = new URL(url, window.location.origin).searchParams.get('tab');
+    return TABS.some((t) => t.id === id) ? id : null;
+  } catch {
+    return null;
+  }
+};
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState('today');
+  const [activeTab, setActiveTab] = useState(() => tabFromUrl(window.location.href) ?? 'today');
   const [weekOffset, setWeekOffset] = useState(0);
   const [moreOpen, setMoreOpen] = useState(false);
 
@@ -41,6 +56,23 @@ export default function App() {
     if (navigator.storage?.persist) {
       navigator.storage.persist();
     }
+  }, []);
+
+  // ?tab= lu au démarrage, puis retiré de l'adresse ; une notification touchée alors que
+  // l'appli est déjà ouverte arrive par un message du service worker
+  useEffect(() => {
+    if (window.location.search.includes('tab=')) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+    const onMessage = (e) => {
+      const id = e.data?.type === 'open-url' ? tabFromUrl(e.data.url) : null;
+      if (!id) return;
+      setMoreOpen(false);
+      window.scrollTo({ top: 0 });
+      setActiveTab(id);
+    };
+    navigator.serviceWorker?.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker?.removeEventListener('message', onMessage);
   }, []);
 
   // Changer d'onglet ramène en haut de page, comme dans une appli native
@@ -133,6 +165,11 @@ export default function App() {
         {activeTab === 'cards' && (
           <Suspense fallback={<p className="tab-loading">Chargement…</p>}>
             <CardsBoard />
+          </Suspense>
+        )}
+        {activeTab === 'pacte' && (
+          <Suspense fallback={<p className="tab-loading">Chargement…</p>}>
+            <PacteBoard />
           </Suspense>
         )}
       </main>

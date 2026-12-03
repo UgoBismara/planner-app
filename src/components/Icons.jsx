@@ -23,6 +23,7 @@ import {
   Flame,
   Footprints,
   Hash,
+  HeartHandshake,
   House,
   Layers,
   Lightbulb,
@@ -87,6 +88,7 @@ export const TabIcon = mapped(
     maths: Sigma,
     swim: Waves,
     cards: Layers,
+    pacte: HeartHandshake,
   },
   CalendarDays,
 );

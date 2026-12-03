@@ -27,6 +27,8 @@ import {
   usedSlots,
   sortByRank,
   limitOf,
+  repeatDays,
+  repeatLabel,
 } from '../src/data/today.js';
 import { parisNow, dueNotifications, recordSent } from '../src/data/pushPlan.js';
 import { parisClock, plannerWeekKey, eventsOn, dueEventReminders } from '../src/data/eventReminders.js';
@@ -191,6 +193,19 @@ eq(
 const ranked = moveTask([slot('r', 'should', { rank: 0 })], 'r', addDays(slotDay, 1));
 eq('changer de jour remet le rang', ranked[0].rank, null);
 eq('même jour garde le rang', moveTask([slot('r', 'should', { rank: 2 })], 'r', slotDay)[0].rank, 2);
+
+// ── Raccourcis de récurrence ──
+eq('chaque jour', repeatDays('daily', '2026-12-03'), [0, 1, 2, 3, 4, 5, 6]);
+eq('chaque semaine = jour de la tâche (jeudi)', repeatDays('weekly', '2026-12-03'), [3]);
+eq('libellés', [repeatLabel([0, 1, 2, 3, 4, 5, 6]), repeatLabel([4, 3, 2, 1, 0]), repeatLabel([3]), repeatLabel([5, 0])], [
+  'Tous les jours',
+  'En semaine',
+  'Chaque jeudi',
+  'lun, sam',
+]);
+const daily = makeRecurring({ text: 'Vaisselle', area: 'perso', days: repeatDays('daily', '2026-12-03') });
+const stDaily = ensureRecurring(normalizeState({ recurring: [daily] }), '2026-12-06');
+eq('récurrence quotidienne posée le dimanche', stDaily.tasks.map((t) => t.text), ['Vaisselle']);
 
 if (errors.length) {
   console.error(`✗ ${errors.length} erreur(s)\n${errors.map((e) => `  - ${e}`).join('\n')}`);
