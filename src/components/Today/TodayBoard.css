@@ -2168,3 +2168,32 @@
 .td-day-link:hover {
   background: color-mix(in srgb, var(--td-view) 22%, transparent);
 }
+
+/* ── Bouton « en faire le boss » sur chaque tâche ── */
+.td-boss-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  margin: -4px -4px -4px 0;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-tertiary);
+  opacity: 0.75;
+  cursor: pointer;
+  transition: color 0.15s var(--ease), background 0.15s var(--ease), opacity 0.15s var(--ease);
+}
+
+.td-boss-btn:hover,
+.td-boss-btn:focus-visible {
+  opacity: 1;
+  color: var(--td-boss);
+  background: color-mix(in srgb, var(--td-boss) 14%, transparent);
+}
+
+.td-boss-btn:active {
+  transform: scale(0.9);
+}

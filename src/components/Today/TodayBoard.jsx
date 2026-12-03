@@ -1274,6 +1274,17 @@ function TaskRow({
             </button>
           );
         })()}
+        {/* Un geste pour en faire le boss (s'il y en a déjà un, il lui laisse la place) */}
+        {!inbox && !task.done && !task.boss && (
+          <button
+            className="td-boss-btn"
+            onClick={() => onBoss(task.id)}
+            aria-label="En faire le boss du jour"
+            title="En faire le boss du jour"
+          >
+            <Swords size={15} />
+          </button>
+        )}
         {dragHandle}
       </div>
 
