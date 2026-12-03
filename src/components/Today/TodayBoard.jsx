@@ -1,8 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
+  Feather,
+  Flame,
+  GripVertical,
   Inbox,
+  PartyPopper,
+  Sparkles,
   MoonStar,
   Pin,
   Plus,
@@ -53,6 +58,13 @@ import {
   toggleStep,
   makeRecurring,
   ensureRecurring,
+  MAX_MUST,
+  areaOf,
+  groupOf,
+  limitOf,
+  hasRoom,
+  fitPriority,
+  sortByRank,
 } from '../../data/today';
 import {
   QUESTS_KEY,
@@ -73,10 +85,12 @@ const WEEKDAYS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 const longDate = (key) =>
   parseDateKey(key).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 
-const areaOf = (t) => (t.area === 'taff' ? 'taff' : 'perso');
-// Au-delà, « absolument » perd son sens
-const MAX_MUST = 3;
 const PRIORITY_OPTIONS = PRIORITIES.map((p) => ({ value: p.id, label: p.short }));
+const GROUP_ICONS = { must: Flame, should: Sparkles, could: Feather };
+// Options de catégorie, celles sans place grisées
+const priorityOptions = (hasPlace) => PRIORITY_OPTIONS.map((o) => ({ ...o, disabled: !hasPlace(o.value) }));
+
+const greeting = (d) => (d.getHours() < 12 ? 'Bonjour' : d.getHours() < 18 ? 'Bon après-midi' : 'Bonsoir');
 
 export default function TodayBoard() {
   // Horloge : la liste bascule à l'heure du taff, et le jour change à minuit
@@ -117,9 +131,22 @@ export default function TodayBoard() {
 
   // Les objectifs n'entrent dans la journée que si on les y ajoute
   const picked = goalPicks[todayKey] ?? [];
-  const pickedGoals = goals.filter((g) => picked.includes(g.id));
   const unpickedGoals = goals.filter((g) => !picked.includes(g.id));
-  const dayTasks = [...tasksOn(tasks, todayKey), ...pickedGoals.map((g) => goalAsTask(g, todayKey))];
+  // Liste complète d'un jour : ses tâches et les objectifs qu'on y a ajoutés
+  const listOn = (key) => [
+    ...tasksOn(tasks, key),
+    ...goalsOfDay(dailyGoals, parseDateKey(key))
+      .filter((g) => (goalPicks[key] ?? []).includes(g.id))
+      .map((g) => goalAsTask(g, key)),
+  ];
+  const dayTasks = listOn(todayKey);
+
+  // Places : une catégorie pleine refuse les nouvelles tâches de ce jour-là
+  const roomOn = (key, area, priority, exceptId = null) =>
+    !key || hasRoom(listOn(key), settings, area, priority, exceptId);
+  // Catégorie d'arrivée d'une tâche déplacée sur un jour : la sienne ou une moins importante
+  const fitOn = (key, task) => fitPriority(listOn(key), settings, areaOf(task), priorityOf(task), task.id);
+  const canMove = (task, key) => !key || task.date === key || fitOn(key, task) !== null;
   const inbox = inboxTasks(tasks);
   const overdue = overdueTasks(tasks, todayKey);
   const boss = dayTasks.find((t) => t.boss) ?? null;
@@ -138,14 +165,19 @@ export default function TodayBoard() {
   const showSwitch = workDay || dayTasks.some((t) => areaOf(t) === 'taff');
   const workHours = workDay ? `${settings.workStart}–${settings.workEnd}` : '';
 
-  const order = (list) => [
-    ...list.filter((t) => t.boss),
-    ...list.filter((t) => !t.boss && !t.done),
-    ...list.filter((t) => !t.boss && t.done),
-  ];
+  const order = (list) => {
+    const sorted = sortByRank(list);
+    return [
+      ...sorted.filter((t) => t.boss),
+      ...sorted.filter((t) => !t.boss && !t.done),
+      ...sorted.filter((t) => !t.boss && t.done),
+    ];
+  };
   const viewTasks = order(dayTasks.filter((t) => areaOf(t) === view));
   const otherTasks = order(dayTasks.filter((t) => areaOf(t) === otherView));
   const otherOpen = otherTasks.filter((t) => !t.done).length;
+  const viewOpen = viewTasks.filter((t) => !t.done);
+  const viewDone = viewTasks.length > 0 && viewOpen.length === 0;
 
   // ── Objectifs de la Semaine ──
   const writeGoalsOn = (date, fn) =>
@@ -237,10 +269,46 @@ export default function TodayBoard() {
     }
     setTasks((list) => list.map((t) => (t.id === id ? { ...t, ...patch } : t)));
   };
-  const move = (id, date) => setTasks((list) => moveTask(list, id, date));
+  // Déplacer vers un jour : la tâche prend la première catégorie qui a de la place
+  const move = (id, date) => {
+    const task = tasks.find((t) => t.id === id);
+    if (!task) return;
+    if (!date || date === task.date) return setTasks((list) => moveTask(list, id, date));
+    const p = fitOn(date, task);
+    if (!p) return;
+    setTasks((list) => moveTask(list, id, date).map((t) => (t.id === id ? { ...t, priority: p } : t)));
+  };
   const toggleBoss = (id) => setTasks((list) => setBoss(list, id));
-  const bringAllOverdue = () =>
-    setTasks((list) => overdue.reduce((acc, t) => moveTask(acc, t.id, todayKey), list));
+  // Ramène ce qui a de la place ; le reste attend dans « Restées d'avant »
+  const bringAllOverdue = () => {
+    const goalsToday = dayTasks.filter((t) => t.isGoal);
+    setTasks((list) =>
+      overdue.reduce((acc, t) => {
+        const day = [...acc.filter((x) => x.date === todayKey), ...goalsToday];
+        const p = fitPriority(day, settings, areaOf(t), priorityOf(t), t.id);
+        return p ? moveTask(acc, t.id, todayKey).map((x) => (x.id === t.id ? { ...x, priority: p } : x)) : acc;
+      }, list),
+    );
+  };
+
+  // Ordre choisi en glissant : rang de chaque tâche de la catégorie d'arrivée, et
+  // nouvelle catégorie pour la tâche glissée
+  const reorder = (id, group, ids) => {
+    const rankOf = (x) => ids.indexOf(x);
+    setTasks((list) =>
+      list.map((t) =>
+        rankOf(t.id) < 0 ? t : { ...t, rank: rankOf(t.id), ...(t.id === id ? { priority: group } : {}) },
+      ),
+    );
+    if (ids.some((x) => String(x).startsWith(GOAL_PREFIX))) {
+      writeGoals((list) =>
+        list.map((g) => {
+          const key = `${GOAL_PREFIX}${g.id}`;
+          return rankOf(key) < 0 ? g : { ...g, rank: rankOf(key), ...(key === id ? { priority: group } : {}) };
+        }),
+      );
+    }
+  };
 
   // Étapes
   const onToggleStep = (taskId, stepId) =>
@@ -344,6 +412,8 @@ export default function TodayBoard() {
     onKeep: keepTask,
     onIdea: taskToIdea,
     onRepeat: setRepeat,
+    canMove,
+    roomFor: (task, p) => roomOn(task.date, areaOf(task), p, task.id),
     recurring,
     todayKey,
     tomorrowKey,
@@ -351,19 +421,32 @@ export default function TodayBoard() {
 
   return (
     <div className="td-board">
-      <header className="td-header">
-        <div>
-          <h2 className="td-title">Aujourd’hui</h2>
-          <p className="td-date">{longDate(todayKey)}</p>
+      {/* En-tête : la date, l'avancement de la liste affichée */}
+      <header className={`td-hero ${view}${viewDone ? ' full' : ''}`}>
+        <div className="td-hero-text">
+          <p className="td-hero-greet">{greeting(now)}</p>
+          <h2 className="td-title">{longDate(todayKey)}</h2>
+          <p className="td-hero-sub">
+            {viewTasks.length === 0
+              ? 'Rien de prévu pour l’instant'
+              : viewDone
+                ? view === 'taff'
+                  ? 'Liste taff vide. Bien joué.'
+                  : 'Liste perso vide. Le reste est à toi.'
+                : `Encore ${viewOpen.length} à faire`}
+          </p>
         </div>
-        <button className="td-icon-btn" onClick={() => setShowSettings(true)} aria-label="Réglages des horaires">
-          <Settings2 size={18} />
+        {viewTasks.length > 0 && <ProgressRing done={viewTasks.length - viewOpen.length} total={viewTasks.length} />}
+        <button className="td-icon-btn td-hero-settings" onClick={() => setShowSettings(true)} aria-label="Réglages">
+          <Settings2 size={17} />
         </button>
       </header>
 
       {!prepared[todayKey] && (
         <button className="td-prepare-cta" onClick={() => openPrepare(todayKey)}>
-          <Sun size={18} />
+          <span className="td-prepare-icon">
+            <Sun size={18} />
+          </span>
           <span>
             <strong>Préparer ma journée</strong>
             <small>Choisir ce que je fais aujourd’hui, en une minute</small>
@@ -373,7 +456,7 @@ export default function TodayBoard() {
       )}
 
       {showSwitch && (
-        <div className="td-view-switch" role="tablist" aria-label="Liste affichée">
+        <div className={`td-view-switch ${view}`} role="tablist" aria-label="Liste affichée">
           {AREAS.map(({ id, label }) => (
             <button
               key={id}
@@ -389,62 +472,43 @@ export default function TodayBoard() {
         </div>
       )}
 
-
       <QuickAdd
         key={view}
         defaultArea={view}
         todayKey={todayKey}
         tomorrowKey={tomorrowKey}
         hasBoss={!!boss}
+        settings={settings}
+        roomFor={(area, p, key) => roomOn(key, area, p)}
         onAdd={addTask}
       />
 
-      {viewTasks.length > 0 && (
-        <p className={`td-count${viewTasks.every((t) => t.done) ? ' done' : ''}`}>
-          {viewTasks.every((t) => t.done)
-            ? view === 'taff'
-              ? 'Liste taff vide. Bien joué.'
-              : 'Liste perso vide. Le reste est à toi.'
-            : `Encore ${viewTasks.filter((t) => !t.done).length} à faire`}
-        </p>
+      {viewDone && (
+        <div className="td-cheer">
+          <span className="td-cheer-icon">
+            <PartyPopper size={22} />
+          </span>
+          <span>
+            <strong>{view === 'taff' ? 'Liste taff vide' : 'Liste perso vide'}</strong>
+            <small>
+              {viewTasks.length} tâche{viewTasks.length > 1 ? 's' : ''} faite{viewTasks.length > 1 ? 's' : ''}
+              {boss?.done ? ', boss compris' : ''}. Profite.
+            </small>
+          </span>
+        </div>
       )}
 
-      {/* Rangée par importance : le boss en tête de « absolument », le fait en bas */}
-      {PRIORITIES.map((p) => {
-        const list = viewTasks.filter((t) => !t.done && (t.boss ? 'must' : priorityOf(t)) === p.id);
-        if (!list.length) return null;
-        return (
-          <section key={p.id} className={`td-group ${p.id}`}>
-            <h3 className="td-group-title">
-              {p.label}
-              {p.id === 'must' && list.length > MAX_MUST && (
-                <span className="td-group-warn">plus de {MAX_MUST} : tout est vraiment absolu ?</span>
-              )}
-            </h3>
-            <ul className="td-list">
-              {list.map((t) => (
-                <TaskRow key={t.id} task={t} {...rowProps} />
-              ))}
-            </ul>
-          </section>
-        );
-      })}
+      {/* Rangée par importance, chaque catégorie avec ses places ; on réordonne en glissant */}
+      <PriorityGroups
+        tasks={viewOpen}
+        settings={settings}
+        rowProps={rowProps}
+        onReorder={reorder}
+        hasPlace={(p, exceptId) => roomOn(todayKey, view, p, exceptId)}
+      />
 
-      {viewTasks.some((t) => t.done) && (
-        <section className="td-group done">
-          <h3 className="td-group-title">Fait</h3>
-          <ul className="td-list">
-            {viewTasks
-              .filter((t) => t.done)
-              .map((t) => (
-                <TaskRow key={t.id} task={t} {...rowProps} />
-              ))}
-          </ul>
-        </section>
-      )}
-
-      {!boss && viewTasks.some((t) => !t.done && !t.isGoal) && (
-        <BossPicker candidates={viewTasks.filter((t) => !t.done && !t.isGoal)} onPick={toggleBoss} />
+      {!boss && viewOpen.some((t) => !t.isGoal) && (
+        <BossPicker candidates={viewOpen.filter((t) => !t.isGoal)} onPick={toggleBoss} />
       )}
 
       {viewTasks.length === 0 && (
@@ -453,6 +517,18 @@ export default function TodayBoard() {
             ? 'Rien de prévu au taff. Ajoute seulement ce qui compte aujourd’hui.'
             : 'Rien de prévu en perso. Ajoute seulement ce qui compte aujourd’hui.'}
         </p>
+      )}
+
+      {viewTasks.some((t) => t.done) && (
+        <Fold icon={<Check size={15} />} title="Fait" count={viewTasks.length - viewOpen.length} className="td-done-fold">
+          <ul className="td-list">
+            {viewTasks
+              .filter((t) => t.done)
+              .map((t) => (
+                <TaskRow key={t.id} task={t} {...rowProps} />
+              ))}
+          </ul>
+        </Fold>
       )}
 
       <div className="td-folds">
@@ -498,8 +574,8 @@ export default function TodayBoard() {
             <div key={t.id} className="td-mini-row">
               <span className={`td-area-dot ${areaOf(t)}`} />
               <span className="td-mini-text">{t.text}</span>
-              <button className="td-small-btn" onClick={() => move(t.id, todayKey)}>
-                Aujourd’hui
+              <button className="td-small-btn" disabled={!canMove(t, todayKey)} onClick={() => move(t.id, todayKey)}>
+                {canMove(t, todayKey) ? 'Aujourd’hui' : 'Journée pleine'}
               </button>
               <button className="td-small-btn ghost" onClick={() => move(t.id, null)} aria-label="Plus tard">
                 <Inbox size={14} />
@@ -571,6 +647,8 @@ export default function TodayBoard() {
           )}
           inbox={inbox}
           defaultArea={view}
+          settings={settings}
+          roomFor={(area, p, exceptId) => roomOn(prepareKey, area, p, exceptId)}
           onPlan={(id, p) => planTask(id, prepareKey, p)}
           onPriority={(id, p) => patchTask(id, { priority: p })}
           onUnplan={(t) => (t.isGoal ? setPicked(t.goalId, false, prepareKey) : move(t.id, null))}
@@ -593,6 +671,8 @@ export default function TodayBoard() {
           dayTasks={dayTasks}
           prepareNext={!prepared[tomorrowKey]}
           previous={review}
+          tomorrowList={listOn(tomorrowKey)}
+          settings={settings}
           history={history}
           wins={bossWins}
           onClose={() => setShowReview(false)}
@@ -601,7 +681,16 @@ export default function TodayBoard() {
               const sum = daySummary(dayTasks);
               let list = s.tasks;
               Object.entries(decisions).forEach(([id, choice]) => {
-                if (choice === 'tomorrow') list = moveTask(list, id, tomorrowKey);
+                if (choice === 'tomorrow') {
+                  // Demain garde ses places : la tâche descend de catégorie si la sienne est pleine
+                  const t = list.find((x) => x.id === id);
+                  const day = [
+                    ...list.filter((x) => x.date === tomorrowKey && x.id !== id),
+                    ...listOn(tomorrowKey).filter((x) => x.isGoal),
+                  ];
+                  const p = t ? (fitPriority(day, settings, areaOf(t), priorityOf(t), id) ?? priorityOf(t)) : null;
+                  list = moveTask(list, id, tomorrowKey).map((x) => (x.id === id && p ? { ...x, priority: p } : x));
+                }
                 else if (choice === 'later') list = moveTask(list, id, null);
                 else if (choice === 'drop') list = list.filter((t) => t.id !== id);
                 else if (choice === 'idea') {
@@ -630,6 +719,220 @@ export default function TodayBoard() {
 }
 
 
+// ── Anneau d'avancement ──────────────────────────────────────────
+function ProgressRing({ done, total }) {
+  const r = 25;
+  const c = 2 * Math.PI * r;
+  const pct = total ? done / total : 0;
+  return (
+    <div className={`td-ring${total && done === total ? ' full' : ''}`} role="img" aria-label={`${done} sur ${total} faites`}>
+      <svg viewBox="0 0 60 60" aria-hidden="true">
+        <circle className="td-ring-track" cx="30" cy="30" r={r} />
+        <circle
+          className="td-ring-fill"
+          cx="30"
+          cy="30"
+          r={r}
+          strokeDasharray={c}
+          strokeDashoffset={c * (1 - pct)}
+        />
+      </svg>
+      <span className="td-ring-label">
+        {done === total && total ? <Check size={20} strokeWidth={3} /> : (
+          <>
+            {done}
+            <small>/{total}</small>
+          </>
+        )}
+      </span>
+    </div>
+  );
+}
+
+// ── Catégories et tri en glissant ────────────────────────────────
+// Chaque catégorie montre ses places (points pleins = prises). On attrape une tâche par
+// sa poignée pour la remonter, la descendre ou la changer de catégorie ; une catégorie
+// pleine refuse la tâche. Le boss reste en tête de « absolument ».
+function PriorityGroups({ tasks, settings, rowProps, onReorder, hasPlace }) {
+  const [drag, setDrag] = useState(null);
+  const dragRef = useRef(null);
+  const rootRef = useRef(null);
+  dragRef.current = drag;
+
+  const base = Object.fromEntries(
+    PRIORITIES.map((p) => [p.id, tasks.filter((t) => groupOf(t) === p.id)]),
+  );
+
+  // Pendant le glisser, la tâche est retirée de sa place et posée à l'endroit visé
+  const groups = { ...base };
+  let dragged = null;
+  if (drag) {
+    dragged = tasks.find((t) => t.id === drag.id) ?? null;
+    PRIORITIES.forEach((p) => {
+      groups[p.id] = base[p.id].filter((t) => t.id !== drag.id);
+    });
+    if (dragged) {
+      const list = groups[drag.group];
+      const bossCount = list.filter((t) => t.boss).length;
+      const at = Math.min(bossCount + drag.index, list.length);
+      groups[drag.group] = [...list.slice(0, at), { ...dragged, placeholder: true }, ...list.slice(at)];
+    }
+  }
+
+  useEffect(() => {
+    if (!drag) return undefined;
+    const onMove = (e) => {
+      const d = dragRef.current;
+      if (!d || !rootRef.current) return;
+      e.preventDefault();
+      const y = e.clientY;
+      // Défilement quand on approche du bord de l'écran
+      if (y < 70) window.scrollBy(0, -12);
+      else if (y > window.innerHeight - 120) window.scrollBy(0, 12);
+
+      const sections = [...rootRef.current.querySelectorAll('[data-group]')];
+      if (!sections.length) return;
+      let target = sections.find((el) => {
+        const r = el.getBoundingClientRect();
+        return y >= r.top && y <= r.bottom;
+      });
+      if (!target) {
+        target = y < sections[0].getBoundingClientRect().top ? sections[0] : sections[sections.length - 1];
+      }
+      let group = target.dataset.group;
+      let blocked = null;
+      if (group !== d.from && !hasPlace(group, d.id)) {
+        blocked = group;
+        group = d.group;
+      }
+      const host = rootRef.current.querySelector(`[data-group="${group}"]`);
+      const rows = host ? [...host.querySelectorAll('[data-row]:not(.td-placeholder)')] : [];
+      const index = rows.filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.top + r.height / 2 < y;
+      }).length;
+      setDrag((prev) => (prev ? { ...prev, top: y - prev.offset, group, index: blocked ? prev.index : index, blocked } : prev));
+    };
+    const onUp = () => {
+      const d = dragRef.current;
+      setDrag(null);
+      if (!d) return;
+      const others = base[d.group].filter((t) => t.id !== d.id && !t.boss).map((t) => t.id);
+      const ids = [...others.slice(0, d.index), d.id, ...others.slice(d.index)];
+      const moved = d.group !== d.from || base[d.from].filter((t) => !t.boss).findIndex((t) => t.id === d.id) !== d.index;
+      if (moved) onReorder(d.id, d.group, ids);
+    };
+    const onCancel = () => setDrag(null);
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drag?.id]);
+
+  const startDrag = (e, task) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    e.preventDefault();
+    const row = e.currentTarget.closest('.td-task');
+    if (!row) return;
+    const r = row.getBoundingClientRect();
+    const group = groupOf(task);
+    rowProps.setOpenTask(null);
+    setDrag({
+      id: task.id,
+      text: task.text,
+      from: group,
+      group,
+      index: base[group].filter((t) => !t.boss).findIndex((t) => t.id === task.id),
+      top: r.top,
+      left: r.left,
+      width: r.width,
+      height: r.height,
+      offset: e.clientY - r.top,
+      blocked: null,
+    });
+  };
+
+  if (!tasks.length) return null;
+  return (
+    <div className={`td-groups${drag ? ' dragging' : ''}`} ref={rootRef}>
+      {PRIORITIES.map((p) => {
+        const list = groups[p.id];
+        if (!list.length && !drag) return null;
+        const Icon = GROUP_ICONS[p.id];
+        const max = limitOf(settings, p.id) ?? MAX_MUST;
+        // Tâches non faites de la liste affichée, la tâche glissée comprise là où elle est posée
+        const used = list.length;
+        const isFull = drag && drag.blocked === p.id;
+        return (
+          <section key={p.id} className={`td-group ${p.id}${isFull ? ' refuse' : ''}`} data-group={p.id}>
+            <h3 className="td-group-title">
+              <span className="td-group-icon">
+                <Icon size={13} />
+              </span>
+              {p.label}
+              <span
+                className="td-slots"
+                role="img"
+                aria-label={`${used} place${used > 1 ? 's' : ''} prise${used > 1 ? 's' : ''} sur ${max}`}
+              >
+                {Array.from({ length: Math.max(max, used) }, (_, i) => (
+                  <i key={i} className={i >= max ? 'over' : i < used ? 'on' : ''} />
+                ))}
+              </span>
+            </h3>
+            {p.id === 'must' && used > MAX_MUST && (
+              <p className="td-group-warn">Plus de {MAX_MUST} : tout est vraiment absolu ?</p>
+            )}
+            {isFull && <p className="td-group-warn">Catégorie pleine</p>}
+            <ul className="td-list">
+              {list.map((t) =>
+                t.placeholder ? (
+                  <li key={t.id} className="td-task td-placeholder" style={{ height: drag.height }} data-row />
+                ) : (
+                  <TaskRow
+                    key={t.id}
+                    task={t}
+                    {...rowProps}
+                    dragHandle={
+                      !t.boss ? (
+                        <button
+                          className="td-grip"
+                          aria-label="Glisser pour changer l’ordre"
+                          onPointerDown={(e) => startDrag(e, t)}
+                        >
+                          <GripVertical size={16} />
+                        </button>
+                      ) : null
+                    }
+                    rowAttrs={t.boss ? {} : { 'data-row': true }}
+                  />
+                ),
+              )}
+              {!list.length && drag && <li className="td-drop-empty">Glisse ici</li>}
+            </ul>
+          </section>
+        );
+      })}
+      {drag && (
+        <div
+          className={`td-ghost ${drag.group}`}
+          style={{ top: drag.top, left: drag.left, width: drag.width, height: drag.height }}
+          aria-hidden="true"
+        >
+          <span className="td-check" />
+          <span className="td-ghost-text">{drag.text}</span>
+          <GripVertical size={16} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Choisir le boss du jour ──────────────────────────────────────
 function BossPicker({ candidates, onPick }) {
   const [open, setOpen] = useState(false);
@@ -652,9 +955,9 @@ function BossPicker({ candidates, onPick }) {
 }
 
 // ── Section repliée ──────────────────────────────────────────────
-function Fold({ icon, title, count, warn = false, children }) {
+function Fold({ icon, title, count, warn = false, className = '', children }) {
   return (
-    <details className={`td-fold${warn ? ' warn' : ''}`}>
+    <details className={`td-fold${warn ? ' warn' : ''} ${className}`}>
       <summary>
         {icon} {title} <span className="td-fold-count">{count}</span>
       </summary>
@@ -664,7 +967,7 @@ function Fold({ icon, title, count, warn = false, children }) {
 }
 
 // ── Saisie rapide ────────────────────────────────────────────────
-function QuickAdd({ defaultArea, todayKey, tomorrowKey, hasBoss, onAdd, fixedKey = null }) {
+function QuickAdd({ defaultArea, todayKey, tomorrowKey, hasBoss, settings, roomFor, onAdd, fixedKey = null }) {
   // Domaine par défaut : celui de la liste affichée
   const [text, setText] = useState('');
   const [area, setArea] = useState(defaultArea);
@@ -672,19 +975,31 @@ function QuickAdd({ defaultArea, todayKey, tomorrowKey, hasBoss, onAdd, fixedKey
   const [priority, setPriority] = useState(DEFAULT_PRIORITY);
 
   const parsed = parseQuickAdd(text);
+  const target = fixedKey ? 'fixed' : parsed.when ?? when;
+  const date = target === 'fixed' ? fixedKey : target === 'today' ? todayKey : target === 'tomorrow' ? tomorrowKey : null;
+  const chosenArea = parsed.area ?? area;
+  const chosen = parsed.boss ? 'must' : priority;
+  const hasPlace = (p) => !date || roomFor(chosenArea, p, date);
+  // Catégorie pleine : on propose « Plus tard » ou une catégorie moins importante
+  const blocked = !hasPlace(chosen);
+  const ids = PRIORITIES.map((p) => p.id);
+  const lower = blocked ? PRIORITIES.slice(ids.indexOf(chosen) + 1).find((p) => hasPlace(p.id)) : null;
 
-  const submit = (e) => {
-    e.preventDefault();
+  const add = (extra = {}) => {
     if (!parsed.text) return;
-    const target = fixedKey ? 'fixed' : parsed.when ?? when;
     onAdd({
       text: parsed.text,
-      area: parsed.area ?? area,
-      date: target === 'fixed' ? fixedKey : target === 'today' ? todayKey : target === 'tomorrow' ? tomorrowKey : null,
-      boss: parsed.boss && target !== 'later',
+      area: chosenArea,
+      date,
+      boss: parsed.boss && !!date,
       priority,
+      ...extra,
     });
     setText('');
+  };
+  const submit = (e) => {
+    e.preventDefault();
+    if (!blocked) add();
   };
 
   return (
@@ -697,7 +1012,7 @@ function QuickAdd({ defaultArea, todayKey, tomorrowKey, hasBoss, onAdd, fixedKey
           placeholder="Ajouter une tâche…"
           aria-label="Nouvelle tâche"
         />
-        <button className="td-add-btn" type="submit" disabled={!parsed.text} aria-label="Ajouter">
+        <button className="td-add-btn" type="submit" disabled={!parsed.text || blocked} aria-label="Ajouter">
           <Plus size={18} />
         </button>
       </div>
@@ -709,7 +1024,7 @@ function QuickAdd({ defaultArea, todayKey, tomorrowKey, hasBoss, onAdd, fixedKey
           onChange={setArea}
           options={AREAS.map((a) => ({ value: a.id, label: a.label }))}
         />
-        <Segmented value={parsed.boss ? 'must' : priority} onChange={setPriority} options={PRIORITY_OPTIONS} />
+        <Segmented value={chosen} onChange={setPriority} options={priorityOptions(hasPlace)} />
         {!fixedKey && (
         <Segmented
           value={parsed.when ?? when}
@@ -721,8 +1036,26 @@ function QuickAdd({ defaultArea, todayKey, tomorrowKey, hasBoss, onAdd, fixedKey
           ]}
         />
         )}
-        {!hasBoss && !parsed.boss && <span className="td-add-tip">« ! » pour en faire le boss</span>}
+        {!hasBoss && !parsed.boss && !blocked && <span className="td-add-tip">« ! » pour en faire le boss</span>}
       </div>
+      )}
+      {text.trim() && blocked && (
+        <div className="td-full-note">
+          <span>
+            « {PRIORITIES.find((p) => p.id === chosen).label} » est plein ({limitOf(settings, chosen)} places) : la
+            liste reste courte.
+          </span>
+          <div className="td-full-actions">
+            {lower && (
+              <button type="button" className="td-small-btn" onClick={() => add({ priority: lower.id, boss: false })}>
+                En « {lower.short} »
+              </button>
+            )}
+            <button type="button" className="td-small-btn" onClick={() => add({ date: null, boss: false })}>
+              <Inbox size={13} /> Plus tard
+            </button>
+          </div>
+        </div>
       )}
     </form>
   );
@@ -737,7 +1070,9 @@ function Segmented({ value, onChange, options }) {
           type="button"
           role="radio"
           aria-checked={value === o.value}
-          className={value === o.value ? 'on' : ''}
+          className={`${value === o.value ? 'on' : ''}${o.disabled ? ' full' : ''}`}
+          disabled={o.disabled && value !== o.value}
+          title={o.disabled ? 'Plus de place dans cette catégorie' : undefined}
           onClick={() => onChange(o.value)}
         >
           {o.label}
@@ -765,6 +1100,10 @@ function TaskRow({
   onKeep,
   onIdea,
   onRepeat,
+  canMove,
+  roomFor,
+  dragHandle = null,
+  rowAttrs = {},
   recurring,
   todayKey,
   tomorrowKey,
@@ -776,7 +1115,10 @@ function TaskRow({
   const [repeatOpen, setRepeatOpen] = useState(false);
   const [stepText, setStepText] = useState('');
   return (
-    <li className={`td-task${task.done ? ' done' : ''}${task.boss ? ' boss' : ''}${open ? ' open' : ''}`}>
+    <li
+      className={`td-task${task.done ? ' done' : ''}${task.boss ? ' boss' : ''}${open ? ' open' : ''}`}
+      {...rowAttrs}
+    >
       {task.boss && !inbox && (
         <span className="td-boss-label">
           <Swords size={12} /> Boss du jour{task.done ? ' · vaincu' : ' · à faire en premier'}
@@ -804,10 +1146,16 @@ function TaskRow({
           )}
         </button>
         {inbox && (
-          <button className="td-small-btn" onClick={() => onMove(task.id, todayKey)}>
+          <button
+            className="td-small-btn"
+            disabled={!canMove(task, todayKey)}
+            title={canMove(task, todayKey) ? undefined : 'Journée pleine'}
+            onClick={() => onMove(task.id, todayKey)}
+          >
             Auj. <ArrowRight size={13} />
           </button>
         )}
+        {dragHandle}
       </div>
 
       {/* Étapes visibles tant que la tâche n'est pas faite : on avance même sans finir */}
@@ -852,8 +1200,8 @@ function TaskRow({
           <div className="td-edit-row">
             <Segmented
               value={task.boss ? 'must' : priorityOf(task)}
-              onChange={(v) => onPatch(task.id, { priority: v })}
-              options={PRIORITY_OPTIONS}
+              onChange={(v) => onPatch(task.id, { priority: v, rank: null })}
+              options={priorityOptions((p) => roomFor(task, p))}
             />
             <Segmented
               value={areaOf(task)}
@@ -936,13 +1284,17 @@ function TaskRow({
               </button>
             )}
             {task.date !== todayKey && (
-              <button className="td-small-btn" onClick={() => onMove(task.id, todayKey)}>
-                Aujourd’hui
+              <button className="td-small-btn" disabled={!canMove(task, todayKey)} onClick={() => onMove(task.id, todayKey)}>
+                {canMove(task, todayKey) ? 'Aujourd’hui' : 'Aujourd’hui · plein'}
               </button>
             )}
             {task.date !== tomorrowKey && (
-              <button className="td-small-btn" onClick={() => onMove(task.id, tomorrowKey)}>
-                Demain
+              <button
+                className="td-small-btn"
+                disabled={!canMove(task, tomorrowKey)}
+                onClick={() => onMove(task.id, tomorrowKey)}
+              >
+                {canMove(task, tomorrowKey) ? 'Demain' : 'Demain · plein'}
               </button>
             )}
             {!inbox && (
@@ -974,6 +1326,8 @@ function PreparePanel({
   goals,
   inbox,
   defaultArea,
+  settings,
+  roomFor,
   onPlan,
   onPriority,
   onUnplan,
@@ -998,7 +1352,7 @@ function PreparePanel({
         {stale && <span className="td-postponed">↻{t.postponed}</span>}
       </span>
       <div className="td-prep-actions">
-        <Segmented value={null} onChange={onPick} options={PRIORITY_OPTIONS} />
+        <Segmented value={null} onChange={onPick} options={priorityOptions((p) => roomFor(areaOf(t), p, t.id))} />
         {stale && (
           <>
             <button className="td-small-btn ghost" onClick={() => onIdea(t.id)} aria-label="En idée" title="En idée">
@@ -1038,6 +1392,8 @@ function PreparePanel({
           todayKey={dayKey}
           tomorrowKey={dayKey}
           hasBoss={hasBoss}
+          settings={settings}
+          roomFor={(area, p) => roomFor(area, p)}
           onAdd={onAdd}
           fixedKey={dayKey}
         />
@@ -1057,7 +1413,7 @@ function PreparePanel({
                   <Segmented
                     value={t.boss ? 'must' : priorityOf(t)}
                     onChange={(p) => (t.isGoal ? onGoalPriority(t, p) : onPriority(t.id, p))}
-                    options={PRIORITY_OPTIONS}
+                    options={priorityOptions((p) => roomFor(areaOf(t), p, t.id))}
                   />
                   {!t.isGoal && (
                     <button
@@ -1113,7 +1469,18 @@ function PreparePanel({
 }
 
 // ── Bilan du soir ────────────────────────────────────────────────
-function ReviewPanel({ todayKey, dayTasks, prepareNext, previous, history, wins, onClose, onApply }) {
+function ReviewPanel({
+  todayKey,
+  dayTasks,
+  prepareNext,
+  previous,
+  tomorrowList,
+  settings,
+  history,
+  wins,
+  onClose,
+  onApply,
+}) {
   const done = dayTasks.filter((t) => t.done);
   // Les récurrentes non faites ne se reportent pas : la suivante arrivera à son jour
   const left = dayTasks.filter((t) => !t.done && !t.isGoal && !t.recurringId);
@@ -1121,9 +1488,19 @@ function ReviewPanel({ todayKey, dayTasks, prepareNext, previous, history, wins,
   const goalsLeft = dayTasks.filter((t) => !t.done && t.isGoal);
   const boss = dayTasks.find((t) => t.boss);
   // Le décalable non fait part dans « À planifier » : demain repart léger
-  const [decisions, setDecisions] = useState(() =>
-    Object.fromEntries(left.map((t) => [t.id, priorityOf(t) === 'could' && !t.boss ? 'later' : 'tomorrow'])),
-  );
+  // Ce qui ne trouve plus de place demain part aussi dans « À planifier » par défaut
+  const [decisions, setDecisions] = useState(() => {
+    const sim = [...tomorrowList];
+    return Object.fromEntries(
+      left.map((t) => {
+        if (priorityOf(t) === 'could' && !t.boss) return [t.id, 'later'];
+        const p = fitPriority(sim, settings, areaOf(t), priorityOf(t), t.id);
+        if (!p) return [t.id, 'later'];
+        sim.push({ ...t, priority: p, boss: false });
+        return [t.id, 'tomorrow'];
+      }),
+    );
+  });
   const [note, setNote] = useState(previous?.note ?? '');
 
   const total = dayTasks.length;
@@ -1373,6 +1750,24 @@ function SettingsPanel({ settings, recurring, onDeleteRecurring, onClose, onSave
             </button>
           ))}
         </div>
+
+        <h4 className="td-panel-sub">Places par catégorie</h4>
+        <p className="td-muted">Par liste et par jour, pour que la liste reste courte.</p>
+        {[
+          ['limitShould', 'Ce serait bien'],
+          ['limitCould', 'Cool mais décalable'],
+        ].map(([k, label]) => (
+          <label key={k} className="td-field inline">
+            <span>{label}</span>
+            <select value={s[k]} onChange={(e) => set(k, Number(e.target.value))}>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <option key={n} value={n}>
+                  {n} place{n > 1 ? 's' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
 
         <h4 className="td-panel-sub">Tâches récurrentes</h4>
         {recurring.length === 0 ? (

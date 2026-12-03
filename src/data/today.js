@@ -34,6 +34,9 @@ export const DEFAULT_SETTINGS = {
   // Notification avant chaque événement de la Semaine
   eventReminders: true,
   eventLead: 15,
+  // Places de « Ce serait bien » et « Cool mais décalable » par liste et par jour
+  limitShould: 3,
+  limitCould: 2,
 };
 
 export const emptyState = () => ({
@@ -118,6 +121,49 @@ export const inboxTasks = (tasks) => tasks.filter((t) => !t.date && !t.done);
 export const overdueTasks = (tasks, todayKey) =>
   tasks.filter((t) => t.date && t.date < todayKey && !t.done && !t.recurringId);
 
+// ── Places par catégorie ─────────────────────────────────────────
+// Une journée garde des listes courtes : « Ce serait bien » et « Cool mais décalable »
+// ont un nombre de places (par liste taff ou perso, tâches non faites). « Absolument »
+// n'est pas plafonné, mais au-delà de MAX_MUST l'écran demande si tout est vraiment absolu.
+export const MAX_MUST = 3;
+export const areaOf = (t) => (t.area === 'taff' ? 'taff' : 'perso');
+export const groupOf = (t) => (t.boss ? 'must' : priorityOf(t));
+
+export const limitOf = (settings, priority) => {
+  const s = { ...DEFAULT_SETTINGS, ...settings };
+  if (priority === 'should') return Math.max(1, Number(s.limitShould) || DEFAULT_SETTINGS.limitShould);
+  if (priority === 'could') return Math.max(1, Number(s.limitCould) || DEFAULT_SETTINGS.limitCould);
+  return null;
+};
+
+// Places prises dans une catégorie, sans compter la tâche qu'on déplace
+export const usedSlots = (list, area, priority, exceptId = null) =>
+  list.filter((t) => !t.done && t.id !== exceptId && areaOf(t) === area && groupOf(t) === priority).length;
+
+export const hasRoom = (list, settings, area, priority, exceptId = null) => {
+  const max = limitOf(settings, priority);
+  return max === null || usedSlots(list, area, priority, exceptId) < max;
+};
+
+// Catégorie où une tâche peut entrer : la sienne, sinon une moins importante qui a de
+// la place ; null si tout est plein
+export const fitPriority = (list, settings, area, wanted, exceptId = null) => {
+  const ids = PRIORITIES.map((p) => p.id);
+  const from = Math.max(0, ids.indexOf(wanted));
+  return ids.slice(from).find((p) => hasRoom(list, settings, area, p, exceptId)) ?? null;
+};
+
+// Ordre choisi à la main dans une catégorie (rank), les tâches sans rang à la suite
+export const sortByRank = (list) =>
+  list
+    .map((t, i) => [t, i])
+    .sort(([a, i], [b, j]) => {
+      const ra = Number.isFinite(a.rank) ? a.rank : Infinity;
+      const rb = Number.isFinite(b.rank) ? b.rank : Infinity;
+      return ra === rb ? i - j : ra - rb;
+    })
+    .map(([t]) => t);
+
 // Reportée plusieurs fois : si elle n'est jamais faite, c'est qu'elle n'est peut-être
 // pas si importante. On remet sa présence en question plutôt que de la traîner.
 export const STALE_AFTER = 2;
@@ -140,7 +186,14 @@ export const setBoss = (tasks, id) => {
 export const moveTask = (tasks, id, date) =>
   tasks.map((t) =>
     t.id === id
-      ? { ...t, date, boss: false, postponed: (t.postponed ?? 0) + (t.date && date !== t.date ? 1 : 0) }
+      ? {
+          ...t,
+          date,
+          boss: false,
+          postponed: (t.postponed ?? 0) + (t.date && date !== t.date ? 1 : 0),
+          // Arrivée sur un autre jour : elle se range en fin de catégorie
+          rank: date === t.date ? t.rank : null,
+        }
       : t,
   );
 
@@ -293,6 +346,7 @@ export const goalAsTask = (goal, date) => ({
   text: goal.text,
   area: goal.area === 'taff' ? 'taff' : 'perso',
   priority: priorityOf(goal),
+  rank: Number.isFinite(goal.rank) ? goal.rank : null,
   date,
   done: !!goal.done,
   boss: false,

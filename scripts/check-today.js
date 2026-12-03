@@ -22,6 +22,11 @@ import {
   makeRecurring,
   ensureRecurring,
   normalizeState,
+  hasRoom,
+  fitPriority,
+  usedSlots,
+  sortByRank,
+  limitOf,
 } from '../src/data/today.js';
 import { parisNow, dueNotifications, recordSent } from '../src/data/pushPlan.js';
 import { parisClock, plannerWeekKey, eventsOn, dueEventReminders } from '../src/data/eventReminders.js';
@@ -153,6 +158,39 @@ eq('rappels dus à 18 h 20', rem.map((r) => [r.kind, r.title, r.body]), [
 ]);
 eq('pas deux fois', dueEventReminders(evs, c1.minutes, 15, ['event:a']).map((r) => r.kind), ['event:r1']);
 eq('événement commencé : rien', dueEventReminders(evs, 18 * 60 + 31, 15).map((r) => r.kind), ['event:r1']);
+
+// ── Places par catégorie ──
+const slotDay = '2026-12-03';
+const slot = (id, priority, extra = {}) => ({ id, text: id, area: 'perso', date: slotDay, priority, done: false, ...extra });
+const full = [
+  slot('s1', 'should'),
+  slot('s2', 'should'),
+  slot('s3', 'should'),
+  slot('c1', 'could'),
+  slot('sd', 'should', { done: true }),
+  slot('st', 'should', { area: 'taff' }),
+];
+eq('places par défaut', [limitOf({}, 'should'), limitOf({}, 'could'), limitOf({}, 'must')], [3, 2, null]);
+eq('places prises (ni faites ni taff)', usedSlots(full, 'perso', 'should'), 3);
+eq('bien plein', hasRoom(full, {}, 'perso', 'should'), false);
+eq('bien libre côté taff', hasRoom(full, {}, 'taff', 'should'), true);
+eq('la tâche déplacée ne compte pas', hasRoom(full, {}, 'perso', 'should', 's1'), true);
+eq('absolument jamais plein', hasRoom(full, {}, 'perso', 'must'), true);
+eq('réglage des places', hasRoom(full, { limitShould: 4 }, 'perso', 'should'), true);
+eq('descend dans décalable', fitPriority(full, {}, 'perso', 'should'), 'could');
+eq('tout plein', fitPriority([...full, slot('c2', 'could')], {}, 'perso', 'should'), null);
+eq('ne remonte pas', fitPriority([...full, slot('c2', 'could')], {}, 'perso', 'could'), null);
+eq('boss compte en absolument', usedSlots([slot('b', 'could', { boss: true })], 'perso', 'could'), 0);
+
+// ── Ordre à la main ──
+eq(
+  'tri par rang, sans rang à la suite',
+  sortByRank([{ id: 'a' }, { id: 'b', rank: 1 }, { id: 'c', rank: 0 }, { id: 'd' }]).map((t) => t.id),
+  ['c', 'b', 'a', 'd'],
+);
+const ranked = moveTask([slot('r', 'should', { rank: 0 })], 'r', addDays(slotDay, 1));
+eq('changer de jour remet le rang', ranked[0].rank, null);
+eq('même jour garde le rang', moveTask([slot('r', 'should', { rank: 2 })], 'r', slotDay)[0].rank, 2);
 
 if (errors.length) {
   console.error(`✗ ${errors.length} erreur(s)\n${errors.map((e) => `  - ${e}`).join('\n')}`);
