@@ -110,7 +110,7 @@ export default function TodayBoard() {
 
   const [raw, setRaw] = useLocalStorage(TODAY_KEY, emptyState());
   const state = normalizeState(raw);
-  const { settings, tasks, reviews, goalPicks, recurring, prepared } = state;
+  const { settings, tasks, reviews, goalPicks, recurring, prepared, goalBoss } = state;
   const update = (fn) => setRaw((prev) => fn(normalizeState(prev)));
   const setTasks = (fn) => update((s) => ({ ...s, tasks: fn(s.tasks) }));
 
@@ -136,13 +136,13 @@ export default function TodayBoard() {
   // Les objectifs n'entrent dans la journée que si on les y ajoute
   const picked = goalPicks[todayKey] ?? [];
   const unpickedGoals = goals.filter((g) => !picked.includes(g.id));
-  // Liste complète d'un jour : ses tâches et les objectifs qu'on y a ajoutés
-  const listOn = (key) => [
-    ...tasksOn(tasks, key),
-    ...goalsOfDay(dailyGoals, parseDateKey(key))
+  // Objectifs ajoutés à un jour, vus comme des tâches (l'un d'eux peut être le boss)
+  const goalTasksOn = (key) =>
+    goalsOfDay(dailyGoals, parseDateKey(key))
       .filter((g) => (goalPicks[key] ?? []).includes(g.id))
-      .map((g) => goalAsTask(g, key)),
-  ];
+      .map((g) => ({ ...goalAsTask(g, key), boss: String(goalBoss[key] ?? '') === String(g.id) }));
+  // Liste complète d'un jour : ses tâches et les objectifs qu'on y a ajoutés
+  const listOn = (key) => [...tasksOn(tasks, key), ...goalTasksOn(key)];
   const dayTasks = listOn(todayKey);
 
   // Places : une catégorie pleine refuse les nouvelles tâches de ce jour-là
@@ -268,7 +268,10 @@ export default function TodayBoard() {
       const list = (s.goalPicks[key] ?? []).filter((id) => id !== goalId);
       // Seuls aujourd'hui et demain comptent : les choix des jours passés partent
       const kept = Object.fromEntries(Object.entries(s.goalPicks).filter(([k]) => k >= todayKey));
-      return { ...s, goalPicks: { ...kept, [key]: on ? [...list, goalId] : list } };
+      // Un objectif retiré de la journée cesse d'en être le boss
+      const goalBossNext =
+        !on && String(s.goalBoss[key] ?? '') === String(goalId) ? { ...s.goalBoss, [key]: null } : s.goalBoss;
+      return { ...s, goalPicks: { ...kept, [key]: on ? [...list, goalId] : list }, goalBoss: goalBossNext };
     });
 
   // ── Actions ──
@@ -296,7 +299,30 @@ export default function TodayBoard() {
     if (!p) return;
     setTasks((list) => moveTask(list, id, date).map((t) => (t.id === id ? { ...t, priority: p } : t)));
   };
-  const toggleBoss = (id) => setTasks((list) => setBoss(list, id));
+  // Un seul boss par jour, tâche ou objectif de la Semaine
+  const toggleBoss = (id) => {
+    if (String(id).startsWith(GOAL_PREFIX)) {
+      const goal = goalTaskOf(id);
+      if (!goal) return;
+      const d = goal.date;
+      return update((s) => {
+        const on = String(s.goalBoss[d] ?? '') !== String(goal.goalId);
+        const kept = Object.fromEntries(Object.entries(s.goalBoss).filter(([k]) => k >= todayKey));
+        return {
+          ...s,
+          goalBoss: { ...kept, [d]: on ? goal.goalId : null },
+          tasks: on ? s.tasks.map((t) => (t.date === d && t.boss ? { ...t, boss: false } : t)) : s.tasks,
+        };
+      });
+    }
+    const task = tasks.find((t) => t.id === id);
+    update((s) => ({
+      ...s,
+      tasks: setBoss(s.tasks, id),
+      // Une tâche devient boss : l'objectif boss du même jour ne l'est plus
+      goalBoss: task && !task.boss && task.date ? { ...s.goalBoss, [task.date]: null } : s.goalBoss,
+    }));
+  };
   // Ramène ce qui a de la place ; le reste attend dans « Restées d'avant »
   const bringAllOverdue = () => {
     const goalsToday = dayTasks.filter((t) => t.isGoal);
@@ -571,9 +597,9 @@ export default function TodayBoard() {
         hasPlace={(p, exceptId) => roomOn(focusKey, view, p, exceptId)}
       />
 
-      {!boss && viewOpen.some((t) => !t.isGoal) && (
+      {!boss && viewOpen.length > 0 && (
         <BossPicker
-          candidates={viewOpen.filter((t) => !t.isGoal)}
+          candidates={viewOpen}
           onPick={toggleBoss}
           label={isTomorrow ? 'Choisir le boss de demain' : 'Choisir le boss du jour'}
         />
@@ -708,12 +734,7 @@ export default function TodayBoard() {
         <PreparePanel
           dayKey={prepareKey}
           isToday={prepareKey === todayKey}
-          planned={[
-            ...tasksOn(tasks, prepareKey).filter((t) => !t.done),
-            ...goalsOfDay(dailyGoals, parseDateKey(prepareKey))
-              .filter((g) => (goalPicks[prepareKey] ?? []).includes(g.id) && !g.done)
-              .map((g) => goalAsTask(g, prepareKey)),
-          ]}
+          planned={listOn(prepareKey).filter((t) => !t.done)}
           overdue={prepareKey === todayKey ? overdue : []}
           goals={goalsOfDay(dailyGoals, parseDateKey(prepareKey)).filter(
             (g) => !g.done && !(goalPicks[prepareKey] ?? []).includes(g.id),
@@ -1313,6 +1334,11 @@ function TaskRow({
                 Objectif de la Semaine{task.linked ? ', relié à une quête' : ''}
               </span>
               {!task.done && (
+                <button className="td-small-btn" onClick={() => onBoss(task.id)}>
+                  <Swords size={13} /> {task.boss ? 'Plus boss' : 'Boss du jour'}
+                </button>
+              )}
+              {!task.done && (
                 <button className="td-small-btn" onClick={() => onUnpick(task)}>
                   Retirer de la journée
                 </button>
@@ -1716,7 +1742,7 @@ function SlotStep({ priority, planned, goals, inbox, defaultArea, settings, room
 
 // Étape 5 : le boss, la tâche qui rend la journée réussie
 function BossStep({ planned, onBoss, dayLabel }) {
-  const candidates = PRIORITIES.flatMap((p) => planned.filter((t) => !t.isGoal && groupOf(t) === p.id));
+  const candidates = PRIORITIES.flatMap((p) => planned.filter((t) => groupOf(t) === p.id));
   return (
     <>
       <h3 className="pf-title">

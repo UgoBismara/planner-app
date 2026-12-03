@@ -47,6 +47,7 @@ export const emptyState = () => ({
   recurring: [],
   recurringGen: {},
   prepared: {},
+  goalBoss: {},
 });
 
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
@@ -66,6 +67,8 @@ export const normalizeState = (raw) => {
     recurringGen: obj(base.recurringGen),
     // Journées préparées (le soir pour le lendemain, ou le matin) : { [AAAA-MM-JJ]: true }
     prepared: obj(base.prepared),
+    // Objectif de la Semaine choisi comme boss d'un jour : { [AAAA-MM-JJ]: id d'objectif }
+    goalBoss: obj(base.goalBoss),
   };
 };
 
