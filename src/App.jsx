@@ -7,6 +7,7 @@ import IdeasList from './components/Ideas/IdeasList';
 import VintedWorkshop from './components/Vinted/VintedWorkshop';
 import QuestsBoard from './components/Quests/QuestsBoard';
 import JournalBoard from './components/Journal/JournalBoard';
+import TodayBoard from './components/Today/TodayBoard';
 import { TabIcon } from './components/Icons';
 import './App.css';
 
@@ -18,9 +19,10 @@ const CardsBoard = lazy(() => import('./components/Cards/CardsBoard'));
 // bar : visible dans la barre du haut sur ordinateur ; primary : dans la barre du bas sur
 // téléphone (4 places). Tous les autres onglets passent dans le menu « Plus ».
 const TABS = [
+  { id: 'today', label: 'Aujourd’hui', bar: true, primary: true },
   { id: 'week', label: 'Semaine', bar: true, primary: true },
   { id: 'swim', label: 'Natation', bar: true, primary: true },
-  { id: 'maths', label: 'Maths', bar: true, primary: true },
+  { id: 'maths', label: 'Maths', bar: true },
   { id: 'cards', label: 'Wikichasse', bar: true, primary: true },
   { id: 'ideas', label: 'Idées', bar: true },
   { id: 'quests', label: 'Quêtes' },
@@ -31,7 +33,7 @@ const TABS = [
 ];
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState('week');
+  const [activeTab, setActiveTab] = useState('today');
   const [weekOffset, setWeekOffset] = useState(0);
   const [moreOpen, setMoreOpen] = useState(false);
 
@@ -106,6 +108,7 @@ export default function App() {
       </header>
 
       <main className="app-main">
+        {activeTab === 'today' && <TodayBoard />}
         {activeTab === 'week' && (
           <WeekPlanner weekOffset={weekOffset} setWeekOffset={setWeekOffset} />
         )}

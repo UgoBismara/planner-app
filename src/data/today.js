@@ -1,0 +1,323 @@
+// Onglet « Aujourd'hui » : la todo du jour, taff et perso, rangée par importance.
+// Le but : une liste vide chaque soir. Pas de notion de durée.
+// Logique pure (pas de React) pour pouvoir la vérifier avec npm run check:today.
+
+export const TODAY_KEY = 'planner_today';
+
+export const AREAS = [
+  { id: 'taff', label: 'Taff' },
+  { id: 'perso', label: 'Perso' },
+];
+
+// Catégories d'importance, dans l'ordre d'affichage
+export const PRIORITIES = [
+  { id: 'must', label: 'À faire absolument', short: 'Absolument' },
+  { id: 'should', label: 'Ce serait bien', short: 'Bien' },
+  { id: 'could', label: 'Cool mais décalable', short: 'Décalable' },
+];
+export const DEFAULT_PRIORITY = 'should';
+export const priorityOf = (t) => (PRIORITIES.some((p) => p.id === t.priority) ? t.priority : DEFAULT_PRIORITY);
+
+// Tâches faites gardées en détail ; au-delà, seul le bilan du jour reste
+export const KEEP_DONE_DAYS = 60;
+
+// Les horaires de taff choisissent la liste affichée : taff pendant, perso en dehors
+export const DEFAULT_SETTINGS = {
+  workStart: '09:00',
+  workEnd: '18:00',
+  workDays: [0, 1, 2, 3, 4], // 0 = lundi
+  // Heures des rappels (bouton mis en avant, et notifications du téléphone)
+  morningHour: 7,
+  reviewHour: 19,
+  notifyMorning: true,
+  notifyEvening: true,
+  // Notification avant chaque événement de la Semaine
+  eventReminders: true,
+  eventLead: 15,
+};
+
+export const emptyState = () => ({
+  settings: { ...DEFAULT_SETTINGS },
+  tasks: [],
+  reviews: {},
+  goalPicks: {},
+  recurring: [],
+  recurringGen: {},
+  prepared: {},
+});
+
+const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+
+export const normalizeState = (raw) => {
+  const base = raw && typeof raw === 'object' ? raw : {};
+  return {
+    settings: { ...DEFAULT_SETTINGS, ...(base.settings ?? {}) },
+    tasks: Array.isArray(base.tasks) ? base.tasks : [],
+    reviews: base.reviews && typeof base.reviews === 'object' ? base.reviews : {},
+    // Objectifs de la Semaine ajoutés à la journée : { [AAAA-MM-JJ]: [id d'objectif] }
+    goalPicks: obj(base.goalPicks),
+    // Modèles de tâches qui reviennent certains jours de la semaine
+    recurring: Array.isArray(base.recurring) ? base.recurring : [],
+    // Modèles déjà posés pour un jour : { [AAAA-MM-JJ]: [id de modèle] }. Une tâche
+    // récurrente supprimée ne revient donc pas le même jour.
+    recurringGen: obj(base.recurringGen),
+    // Journées préparées (le soir pour le lendemain, ou le matin) : { [AAAA-MM-JJ]: true }
+    prepared: obj(base.prepared),
+  };
+};
+
+// ── Dates ────────────────────────────────────────────────────────
+// Date locale « AAAA-MM-JJ », la clé des tâches et des bilans
+export const dateKey = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+export const parseDateKey = (key) => {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
+
+export const addDays = (key, n) => {
+  const d = parseDateKey(key);
+  d.setDate(d.getDate() + n);
+  return dateKey(d);
+};
+
+export const weekdayIndex = (d) => (d.getDay() + 6) % 7;
+
+// Clé d'un jour dans le planning de la Semaine (planner_daily_goals) : minuit local
+// converti en ISO, donc décalée par le fuseau. Même calcul que WeekPlanner.
+export const weekPlannerDayKey = (d) => {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  return x.toISOString().split('T')[0];
+};
+
+// ── Horaires de taff ─────────────────────────────────────────────
+export const toMin = (time) => {
+  if (!time || typeof time !== 'string') return null;
+  const [h, m] = time.split(':').map(Number);
+  if (Number.isNaN(h)) return null;
+  return h * 60 + (Number.isNaN(m) ? 0 : m);
+};
+
+export const isWorkDay = (date, settings) =>
+  ({ ...DEFAULT_SETTINGS, ...settings }).workDays.includes(weekdayIndex(date));
+
+// Liste à afficher à cet instant : 'taff' pendant les horaires de taff, 'perso' sinon
+export const autoArea = (date, settings) => {
+  const s = { ...DEFAULT_SETTINGS, ...settings };
+  if (!isWorkDay(date, s)) return 'perso';
+  const now = date.getHours() * 60 + date.getMinutes();
+  return now >= toMin(s.workStart) && now < toMin(s.workEnd) ? 'taff' : 'perso';
+};
+
+// ── Tâches ───────────────────────────────────────────────────────
+export const tasksOn = (tasks, key) => tasks.filter((t) => t.date === key);
+export const inboxTasks = (tasks) => tasks.filter((t) => !t.date && !t.done);
+// Une tâche récurrente non faite ne traîne pas : la suivante la remplace
+export const overdueTasks = (tasks, todayKey) =>
+  tasks.filter((t) => t.date && t.date < todayKey && !t.done && !t.recurringId);
+
+// Reportée plusieurs fois : si elle n'est jamais faite, c'est qu'elle n'est peut-être
+// pas si importante. On remet sa présence en question plutôt que de la traîner.
+export const STALE_AFTER = 2;
+export const isStale = (t) => !t.done && !t.isGoal && !t.recurringId && (t.postponed ?? 0) >= STALE_AFTER;
+
+// Une seule tâche boss par jour
+export const setBoss = (tasks, id) => {
+  const target = tasks.find((t) => t.id === id);
+  if (!target) return tasks;
+  const turnOn = !target.boss;
+  return tasks.map((t) => {
+    if (t.id === id) return { ...t, boss: turnOn };
+    if (turnOn && t.date && t.date === target.date && t.boss) return { ...t, boss: false };
+    return t;
+  });
+};
+
+// Déplacer une tâche vers une date (ou la liste « à planifier » avec null). Le titre
+// de boss ne suit pas : il se choisit pour une journée.
+export const moveTask = (tasks, id, date) =>
+  tasks.map((t) =>
+    t.id === id
+      ? { ...t, date, boss: false, postponed: (t.postponed ?? 0) + (t.date && date !== t.date ? 1 : 0) }
+      : t,
+  );
+
+export const pruneTasks = (tasks, todayKey) => {
+  const limit = addDays(todayKey, -KEEP_DONE_DAYS);
+  return tasks.filter(
+    (t) => (!t.done || !t.date || t.date >= limit) && !(t.recurringId && !t.done && t.date && t.date < todayKey),
+  );
+};
+
+// ── Étapes d'une tâche ───────────────────────────────────────────
+export const stepsOf = (t) => (Array.isArray(t.steps) ? t.steps : []);
+export const makeStep = (text) => ({ id: `step_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, text, done: false });
+
+// Cocher une étape ; la dernière cochée termine la tâche, en décocher une la rouvre
+export const toggleStep = (task, stepId) => {
+  const steps = stepsOf(task).map((st) => (st.id === stepId ? { ...st, done: !st.done } : st));
+  const allDone = steps.length > 0 && steps.every((st) => st.done);
+  return {
+    ...task,
+    steps,
+    done: allDone,
+    doneAt: allDone ? task.doneAt ?? new Date().toISOString() : null,
+  };
+};
+
+// ── Tâches récurrentes ───────────────────────────────────────────
+export const makeRecurring = ({ text, area, priority, days }) => ({
+  id: `rec_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+  text,
+  area: area === 'taff' ? 'taff' : 'perso',
+  priority: priority ?? DEFAULT_PRIORITY,
+  days: [...days].sort(),
+});
+
+// Pose les tâches récurrentes du jour qui ne l'ont pas encore été. Renvoie l'état
+// tel quel s'il n'y a rien à faire.
+export function ensureRecurring(state, key) {
+  const wd = weekdayIndex(parseDateKey(key));
+  const done = state.recurringGen[key] ?? [];
+  const due = state.recurring.filter((r) => r.days.includes(wd) && !done.includes(r.id));
+  if (!due.length) return state;
+  const created = due.map((r) => ({
+    ...makeTask({ text: r.text, area: r.area, date: key, priority: r.priority }),
+    id: `task_${r.id}_${key}`,
+    recurringId: r.id,
+  }));
+  // On ne garde la trace que des jours récents
+  const gen = Object.fromEntries(
+    Object.entries(state.recurringGen).filter(([k]) => k >= addDays(key, -7)),
+  );
+  return {
+    ...state,
+    tasks: [...state.tasks, ...created],
+    recurringGen: { ...gen, [key]: [...done, ...due.map((r) => r.id)] },
+  };
+}
+
+// ── Saisie rapide ────────────────────────────────────────────────
+// « Relancer le client #taff ! demain » : domaine (#taff, #perso…), « ! » pour en
+// faire le boss, « demain » ou « plus tard » en fin de ligne.
+const TAFF_TAGS = ['taff', 'taf', 'travail', 'boulot', 'work', 'job'];
+const PERSO_TAGS = ['perso', 'maison', 'vie', 'home', 'privé', 'prive'];
+
+export function parseQuickAdd(input) {
+  let text = ` ${input} `;
+  const result = { area: null, boss: false, when: null };
+
+  text = text.replace(/\s#([\p{L}]+)(?=\s)/giu, (match, tag) => {
+    const t = tag.toLowerCase();
+    if (TAFF_TAGS.includes(t)) result.area = 'taff';
+    else if (PERSO_TAGS.includes(t)) result.area = 'perso';
+    else return match;
+    return ' ';
+  });
+
+  text = text.replace(/\s!(?=\s)/, () => {
+    result.boss = true;
+    return ' ';
+  });
+
+  text = text.replace(/\s@?demain(?=\s)\s*$/i, () => {
+    result.when = 'tomorrow';
+    return ' ';
+  });
+  text = text.replace(/\s@?plus tard(?=\s)\s*$/i, () => {
+    result.when = 'later';
+    return ' ';
+  });
+
+  result.text = text.replace(/\s{2,}/g, ' ').trim();
+  return result;
+}
+
+export const makeTask = ({ text, area, date, boss = false, priority = DEFAULT_PRIORITY }) => ({
+  id: `task_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+  text,
+  area: area === 'taff' ? 'taff' : 'perso',
+  date: date ?? null,
+  boss,
+  priority: boss ? 'must' : priority,
+  done: false,
+  doneAt: null,
+  postponed: 0,
+  createdAt: new Date().toISOString(),
+});
+
+// ── Bilan ────────────────────────────────────────────────────────
+export function daySummary(dayTasks) {
+  const boss = dayTasks.find((t) => t.boss) ?? null;
+  return {
+    total: dayTasks.length,
+    done: dayTasks.filter((t) => t.done).length,
+    boss: boss ? { text: boss.text, done: boss.done } : null,
+  };
+}
+
+// Boss des derniers jours, pour la frise : 'won', 'lost' ou 'none'
+export function bossHistory(tasks, reviews, todayKey, days = 14) {
+  const out = [];
+  for (let i = days; i >= 1; i--) {
+    const key = addDays(todayKey, -i);
+    const boss = tasks.find((t) => t.date === key && t.boss) ?? null;
+    const review = reviews[key];
+    let state = 'none';
+    if (boss) state = boss.done ? 'won' : 'lost';
+    else if (review?.boss) state = review.boss.done ? 'won' : 'lost';
+    out.push({ key, state });
+  }
+  return out;
+}
+
+// ── Objectifs du jour de la Semaine ──────────────────────────────
+// Ils vivent dans planner_daily_goals (une liste par jour, clé weekPlannerDayKey) et
+// s'ajoutent à la todo à la main. Le domaine et la catégorie sont rangés sur
+// l'objectif lui-même ; la Semaine les conserve en le modifiant.
+export const GOAL_PREFIX = 'goal:';
+
+export const goalsOfDay = (dailyGoals, date) => {
+  const g = dailyGoals?.[weekPlannerDayKey(date)];
+  if (!g) return [];
+  if (Array.isArray(g)) return g;
+  return g.text ? [{ id: 'legacy', text: g.text, done: g.done ?? false }] : [];
+};
+
+export const goalAsTask = (goal, date) => ({
+  id: `${GOAL_PREFIX}${goal.id}`,
+  goalId: goal.id,
+  isGoal: true,
+  text: goal.text,
+  area: goal.area === 'taff' ? 'taff' : 'perso',
+  priority: priorityOf(goal),
+  date,
+  done: !!goal.done,
+  boss: false,
+  postponed: 0,
+  linked: (goal.questIds?.length ?? 0) + (goal.weekGoalIds?.length ?? 0) > 0,
+});
+
+const goalLinks = (g) => [...(g.questIds ?? []), ...(g.weekGoalIds ?? [])];
+
+// Cibles (quête ou objectif de la semaine) dont tous les objectifs reliés ce jour-là
+// sont cochés. Même règle que la Semaine.
+export const completeLinks = (goals) => {
+  const complete = new Set();
+  new Set(goals.flatMap(goalLinks)).forEach((id) => {
+    if (goals.filter((g) => goalLinks(g).includes(id)).every((g) => g.done)) complete.add(id);
+  });
+  return complete;
+};
+
+// Cibles qui deviennent complètes (true) ou cessent de l'être (false)
+export const linkChanges = (before, after) => {
+  const a = completeLinks(before);
+  const b = completeLinks(after);
+  return [
+    ...[...b].filter((id) => !a.has(id)).map((id) => ({ id, done: true })),
+    ...[...a].filter((id) => !b.has(id)).map((id) => ({ id, done: false })),
+  ];
+};

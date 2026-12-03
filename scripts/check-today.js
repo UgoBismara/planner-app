@@ -1,0 +1,161 @@
+// Vérifie la logique de l'onglet Aujourd'hui : saisie rapide, bascule taff/perso,
+// boss unique, déplacements et liens des objectifs de la Semaine.
+// Usage : npm run check:today
+import {
+  parseQuickAdd,
+  autoArea,
+  setBoss,
+  moveTask,
+  makeTask,
+  addDays,
+  weekPlannerDayKey,
+  goalsOfDay,
+  goalAsTask,
+  linkChanges,
+  priorityOf,
+  DEFAULT_SETTINGS,
+  isStale,
+  overdueTasks,
+  pruneTasks,
+  toggleStep,
+  makeStep,
+  makeRecurring,
+  ensureRecurring,
+  normalizeState,
+} from '../src/data/today.js';
+import { parisNow, dueNotifications, recordSent } from '../src/data/pushPlan.js';
+import { parisClock, plannerWeekKey, eventsOn, dueEventReminders } from '../src/data/eventReminders.js';
+
+const errors = [];
+const eq = (where, got, want) => {
+  const g = JSON.stringify(got);
+  const w = JSON.stringify(want);
+  if (g !== w) errors.push(`${where} : obtenu ${g}, attendu ${w}`);
+};
+
+// ── Saisie rapide ──
+const p1 = parseQuickAdd('Relancer le client #taff');
+eq('domaine', [p1.text, p1.area], ['Relancer le client', 'taff']);
+const p2 = parseQuickAdd('Ménage #perso ! demain');
+eq('boss + demain', [p2.text, p2.area, p2.boss, p2.when], ['Ménage', 'perso', true, 'tomorrow']);
+const p3 = parseQuickAdd('Lire #livre 20min');
+eq('tag inconnu et durée gardés', [p3.text, p3.area], ['Lire #livre 20min', null]);
+const p4 = parseQuickAdd('Préparer la démo plus tard');
+eq('plus tard', [p4.text, p4.when], ['Préparer la démo', 'later']);
+
+// ── Bascule taff / perso ──
+const at = (y, m, d, h, min) => new Date(y, m - 1, d, h, min);
+eq('mercredi 10 h', autoArea(at(2026, 12, 2, 10, 0), DEFAULT_SETTINGS), 'taff');
+eq('mercredi 8 h 59', autoArea(at(2026, 12, 2, 8, 59), DEFAULT_SETTINGS), 'perso');
+eq('mercredi 18 h', autoArea(at(2026, 12, 2, 18, 0), DEFAULT_SETTINGS), 'perso');
+eq('samedi 10 h', autoArea(at(2026, 12, 5, 10, 0), DEFAULT_SETTINGS), 'perso');
+eq('horaires réglés', autoArea(at(2026, 12, 2, 8, 30), { workStart: '08:00' }), 'taff');
+
+// ── Catégories ──
+eq('catégorie par défaut', priorityOf({}), 'should');
+eq('boss = absolument', makeTask({ text: 'x', boss: true, priority: 'could' }).priority, 'must');
+
+// ── Boss unique et déplacements ──
+const day = '2026-12-02';
+const tasks = ['t1', 't2', 't3'].map((id, i) => ({ ...makeTask({ text: id, area: 'taff', date: day }), id, boss: i === 0 }));
+const b = setBoss(tasks, 't2');
+eq('un seul boss', b.filter((t) => t.boss).map((t) => t.id), ['t2']);
+const m = moveTask(b, 't2', addDays(day, 1));
+eq('déplacé : date, plus boss, compteur', [m[1].date, m[1].boss, m[1].postponed], ['2026-12-03', false, 1]);
+eq('vers à planifier', moveTask(tasks, 't3', null)[2].date, null);
+
+// ── Objectifs de la Semaine ──
+const wed = new Date(2026, 11, 2);
+const gKey = weekPlannerDayKey(wed);
+eq('objectifs ancien format', goalsOfDay({ [gKey]: { text: 'Lire', done: true } }, wed).map((g) => [g.text, g.done]), [['Lire', true]]);
+const gt = goalAsTask({ id: 7, text: 'Maths', done: false, questIds: ['q1'] }, day);
+eq('objectif en tâche', [gt.id, gt.area, gt.priority, gt.isGoal, gt.linked], ['goal:7', 'perso', 'should', true, true]);
+const g1 = [
+  { id: 1, done: false, questIds: ['q1'] },
+  { id: 2, done: true, questIds: ['q1'] },
+  { id: 3, done: false, weekGoalIds: ['w1'] },
+];
+eq('groupe pas encore complet', linkChanges(g1, g1.map((g) => (g.id === 3 ? { ...g, done: true } : g))), [{ id: 'w1', done: true }]);
+eq('groupe complété', linkChanges(g1, g1.map((g) => (g.id === 1 ? { ...g, done: true } : g))), [{ id: 'q1', done: true }]);
+const g2 = g1.map((g) => ({ ...g, done: true }));
+eq('groupe défait', linkChanges(g2, g2.map((g) => (g.id === 2 ? { ...g, done: false } : g))), [{ id: 'q1', done: false }]);
+eq('objectif sans lien', linkChanges([{ id: 9, done: false }], [{ id: 9, done: true }]), []);
+
+// ── Tâches qui traînent ──
+eq('reportée 2 fois', isStale({ postponed: 2, done: false }), true);
+eq('reportée 1 fois', isStale({ postponed: 1, done: false }), false);
+eq('récurrente jamais en question', isStale({ postponed: 3, recurringId: 'r' }), false);
+
+// ── Étapes ──
+const s1 = makeStep('a');
+const s2 = makeStep('b');
+let task = { ...makeTask({ text: 'x', date: day }), steps: [s1, s2] };
+task = toggleStep(task, s1.id);
+eq('une étape sur deux', [task.done, task.steps.map((x) => x.done)], [false, [true, false]]);
+task = toggleStep(task, s2.id);
+eq('dernière étape termine la tâche', task.done, true);
+task = toggleStep(task, s2.id);
+eq('décocher rouvre', task.done, false);
+
+// ── Récurrentes ──
+const rec = { ...makeRecurring({ text: 'Mails', area: 'taff', days: [2] }), id: 'r1' };
+let st = normalizeState({ recurring: [rec] });
+st = ensureRecurring(st, '2026-12-02'); // mercredi
+eq('posée le mercredi', st.tasks.map((t) => [t.text, t.date, t.recurringId]), [['Mails', '2026-12-02', 'r1']]);
+eq('pas deux fois', ensureRecurring(st, '2026-12-02'), st);
+const removed = { ...st, tasks: [] };
+eq('supprimée, ne revient pas le même jour', ensureRecurring(removed, '2026-12-02').tasks.length, 0);
+eq('pas le jeudi', ensureRecurring(st, '2026-12-03').tasks.length, 1);
+eq('non faite : ni en retard ni gardée', [overdueTasks(st.tasks, '2026-12-03').length, pruneTasks(st.tasks, '2026-12-03').length], [0, 0]);
+
+// ── Notifications ──
+eq('Paris en hiver (UTC+1)', parisNow(new Date(Date.UTC(2026, 11, 3, 6, 30))), { key: '2026-12-03', hour: 7 });
+eq('Paris en été (UTC+2)', parisNow(new Date(Date.UTC(2026, 6, 3, 5, 30))), { key: '2026-07-03', hour: 7 });
+eq('Paris après minuit', parisNow(new Date(Date.UTC(2026, 11, 3, 23, 30))), { key: '2026-12-04', hour: 0 });
+const nk = '2026-12-03';
+const kinds = (st, hour, log) => dueNotifications(st, { key: nk, hour }, log).map((n) => n.kind);
+eq('matin à 7 h', kinds({}, 7), ['morning']);
+eq('rien à 8 h', kinds({}, 8), []);
+eq('matin : journée déjà préparée', kinds({ prepared: { [nk]: true } }, 7), []);
+eq('matin : déjà envoyé', kinds({}, 7, { [nk]: ['morning'] }), []);
+eq('soir à 19 h', kinds({}, 19), ['evening']);
+eq('soir : bilan fait', kinds({ reviews: { [nk]: { done: 1 } } }, 19), []);
+eq('heures réglées', kinds({ settings: { morningHour: 6, reviewHour: 21 } }, 21), ['evening']);
+eq('rappel coupé', kinds({ settings: { notifyMorning: false } }, 7), []);
+const evening = dueNotifications({ tasks: [{ id: 'a', date: nk, done: true }, { id: 'b', date: nk, done: false }] }, { key: nk, hour: 19 });
+eq('texte du soir', evening[0].body, '1/2 tâches faites. Fais le bilan et prépare demain.');
+const log = recordSent({ '2026-11-01': ['morning'], '2026-12-02': ['evening'] }, nk, ['morning']);
+eq('journal', log[nk], ['morning']);
+
+// ── Rappels d'événements ──
+const c1 = parisClock(new Date(Date.UTC(2026, 11, 2, 17, 20))); // mercredi 18 h 20 à Paris
+eq('horloge Paris hiver', [c1.key, c1.minutes, c1.isoDay, c1.date.getDay()], ['2026-12-02', 1100, '2026-12-01', 3]);
+const c2 = parisClock(new Date(Date.UTC(2026, 6, 1, 16, 20))); // mercredi 1er juillet 18 h 20
+eq('horloge Paris été', [c2.key, c2.minutes, c2.isoDay], ['2026-07-01', 1100, '2026-06-30']);
+const evWk = plannerWeekKey(c1.date);
+eq('semaine du planning', evWk, 'planner_week_2026_49');
+const week = [[], [], [
+  { id: 'a', title: '🥏 Ultimate', time: '18:30', endTime: '20:30' },
+  { id: 'b', title: 'Toute la journée', allDay: true },
+  { id: 'c', title: 'Dîner', time: '20:00' },
+], [], [], [], []];
+const recEvents = [
+  { id: 'r1', title: 'Natation', time: '18:35', endTime: '19:30', days: [2] },
+  { id: 'r2', title: 'Annulé', time: '18:30', days: [2] },
+  { id: 'r3', title: 'Fini', time: '18:30', days: [2], endDate: '2026-11-30' },
+];
+const evs = eventsOn(c1.date, c1.isoDay, { weekData: week, recurring: recEvents, exceptions: [`r2|${evWk}|2`], overrides: {} });
+eq('événements du jour', evs.map((e) => e.id), ['a', 'r1', 'c']);
+const rem = dueEventReminders(evs, c1.minutes, 15);
+eq('rappels dus à 18 h 20', rem.map((r) => [r.kind, r.title, r.body]), [
+  ['event:a', 'Dans 10 min : Ultimate', '18:30 – 20:30'],
+  ['event:r1', 'Dans 15 min : Natation', '18:35 – 19:30'],
+]);
+eq('pas deux fois', dueEventReminders(evs, c1.minutes, 15, ['event:a']).map((r) => r.kind), ['event:r1']);
+eq('événement commencé : rien', dueEventReminders(evs, 18 * 60 + 31, 15).map((r) => r.kind), ['event:r1']);
+
+if (errors.length) {
+  console.error(`✗ ${errors.length} erreur(s)\n${errors.map((e) => `  - ${e}`).join('\n')}`);
+  process.exit(1);
+}
+console.log('✓ Aujourd’hui : saisie, bascule taff/perso, boss, objectifs OK');

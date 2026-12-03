@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "check:maths": "node scripts/check-maths.js",
     "check:swim": "node scripts/check-swim.js",
-    "check:wiki": "node scripts/check-wiki.js"
+    "check:wiki": "node scripts/check-wiki.js",
+    "check:today": "node scripts/check-today.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.114.0",
@@ -23,7 +24,8 @@
     "react-markdown": "^10.1.0",
     "rehype-katex": "^7.0.1",
     "remark-gfm": "^4.0.1",
-    "remark-math": "^6.0.0"
+    "remark-math": "^6.0.0",
+    "web-push": "^3.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",

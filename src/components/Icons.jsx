@@ -51,6 +51,7 @@ import {
   Ticket,
   TreeDeciduous,
   Trophy,
+  ListTodo,
   UtensilsCrossed,
   Waves,
   Zap,
@@ -75,6 +76,7 @@ function mapped(map, fallback, colors) {
 
 export const TabIcon = mapped(
   {
+    today: ListTodo,
     week: CalendarDays,
     quests: Trophy,
     journal: NotebookPen,

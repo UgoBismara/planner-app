@@ -26,6 +26,8 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // Affichage des notifications du téléphone (onglet Aujourd'hui)
+        importScripts: ['push-sw.js'],
         // Police : seuls les sous-ensembles latins servent au français. Polices KaTeX :
         // l'onglet Maths doit afficher ses formules hors ligne.
         globPatterns: [

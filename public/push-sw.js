@@ -1,0 +1,31 @@
+// Importé par le service worker généré (vite-plugin-pwa, workbox.importScripts) :
+// affiche les notifications envoyées par api/notify.js et ouvre l'appli au toucher.
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { body: event.data ? event.data.text() : '' };
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title || 'Planner', {
+      body: data.body || '',
+      icon: '/pwa-192x192.png',
+      badge: '/pwa-64x64.png',
+      tag: data.kind || 'planner',
+      data: { url: data.url || '/' },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = event.notification.data?.url || '/';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const open = list.find((c) => 'focus' in c);
+      if (open) return open.focus();
+      return self.clients.openWindow(url);
+    }),
+  );
+});
