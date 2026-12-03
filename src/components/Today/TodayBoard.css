@@ -1688,34 +1688,6 @@
   }
 }
 
-/* ── Demain ── */
-.td-tomorrow-fold summary {
-  color: var(--text-primary);
-}
-
-.td-tomorrow-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.td-tomorrow-title {
-  margin: 0.2rem 0 0;
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--td-should);
-}
-
-.td-tomorrow-group.must .td-tomorrow-title {
-  color: var(--td-must);
-}
-
-.td-tomorrow-group.could .td-tomorrow-title {
-  color: var(--td-could);
-}
-
 /* ── Répétition ── */
 .td-repeat-box {
   display: flex;
@@ -2156,4 +2128,43 @@
   margin: 0;
   color: var(--text-primary);
   font-size: 0.9rem;
+}
+
+/* ── Soirée : la page passe sur demain ── */
+.td-hero.tomorrow {
+  --td-view: #8e8cf5;
+  border-color: color-mix(in srgb, #8e8cf5 32%, var(--border));
+  background:
+    radial-gradient(130% 150% at 0% 0%, rgba(110, 100, 240, 0.28), transparent 62%),
+    radial-gradient(80% 90% at 100% 0%, rgba(255, 214, 10, 0.08), transparent 60%),
+    var(--bg-card);
+}
+
+.td-board:has(.td-hero.tomorrow) {
+  --td-view: #8e8cf5;
+}
+
+.td-hero.tomorrow .td-hero-greet {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.td-day-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: 0.55rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--td-view) 35%, transparent);
+  background: color-mix(in srgb, var(--td-view) 12%, transparent);
+  color: var(--text-primary);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.td-day-link:hover {
+  background: color-mix(in srgb, var(--td-view) 22%, transparent);
 }

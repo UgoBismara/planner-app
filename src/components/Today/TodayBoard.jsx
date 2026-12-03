@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
-  CalendarClock,
   Check,
   Feather,
   Flame,
@@ -145,7 +144,6 @@ export default function TodayBoard() {
       .map((g) => goalAsTask(g, key)),
   ];
   const dayTasks = listOn(todayKey);
-  const tomorrowList = sortByRank(listOn(tomorrowKey)).sort((a, b) => Number(b.boss) - Number(a.boss));
 
   // Places : une catégorie pleine refuse les nouvelles tâches de ce jour-là
   const roomOn = (key, area, priority, exceptId = null) =>
@@ -155,20 +153,35 @@ export default function TodayBoard() {
   const canMove = (task, key) => !key || task.date === key || fitOn(key, task) !== null;
   const inbox = inboxTasks(tasks);
   const overdue = overdueTasks(tasks, todayKey);
-  const boss = dayTasks.find((t) => t.boss) ?? null;
   const summary = daySummary(dayTasks);
   const review = reviews[todayKey];
+
+  // Journée terminée (bilan fait) : la page passe sur demain, pour y noter la suite.
+  // On peut revenir sur aujourd'hui à la main ; ce choix ne vaut que pour la journée.
+  const [dayChoice, setDayChoice] = useState(null);
+  const focusMode = dayChoice?.key === todayKey ? dayChoice.mode : review ? 'tomorrow' : 'today';
+  const isTomorrow = focusMode === 'tomorrow';
+  const focusKey = isTomorrow ? tomorrowKey : todayKey;
+  const focusDate = parseDateKey(focusKey);
+  const focusTasks = isTomorrow ? listOn(tomorrowKey) : dayTasks;
+  const boss = focusTasks.find((t) => t.boss) ?? null;
+  const showDay = (mode) => {
+    setDayChoice({ key: todayKey, mode });
+    setOpenTask(null);
+    window.scrollTo({ top: 0 });
+  };
   const history = useMemo(() => bossHistory(tasks, reviews, todayKey), [tasks, reviews, todayKey]);
   const bossWins = history.filter((h) => h.state === 'won').length;
 
   // Liste affichée selon l'heure : le taff pendant les horaires de taff, le perso en
   // dehors. Un choix à la main vaut jusqu'à la prochaine bascule d'horaire.
-  const autoView = autoArea(now, settings);
+  // Pour demain : le taff d'abord si c'est un jour de taff
+  const autoView = isTomorrow ? (isWorkDay(focusDate, settings) ? 'taff' : 'perso') : autoArea(now, settings);
   const [manualView, setManualView] = useState(null);
-  const view = manualView?.auto === autoView ? manualView.view : autoView;
+  const view = manualView?.auto === `${focusKey}:${autoView}` ? manualView.view : autoView;
   const otherView = view === 'taff' ? 'perso' : 'taff';
-  const workDay = isWorkDay(now, settings);
-  const showSwitch = workDay || dayTasks.some((t) => areaOf(t) === 'taff');
+  const workDay = isWorkDay(focusDate, settings);
+  const showSwitch = workDay || focusTasks.some((t) => areaOf(t) === 'taff');
   const workHours = workDay ? `${settings.workStart}–${settings.workEnd}` : '';
 
   const order = (list) => {
@@ -179,8 +192,8 @@ export default function TodayBoard() {
       ...sorted.filter((t) => !t.boss && t.done),
     ];
   };
-  const viewTasks = order(dayTasks.filter((t) => areaOf(t) === view));
-  const otherTasks = order(dayTasks.filter((t) => areaOf(t) === otherView));
+  const viewTasks = order(focusTasks.filter((t) => areaOf(t) === view));
+  const otherTasks = order(focusTasks.filter((t) => areaOf(t) === otherView));
   const otherOpen = otherTasks.filter((t) => !t.done).length;
   const viewOpen = viewTasks.filter((t) => !t.done);
   const viewDone = viewTasks.length > 0 && viewOpen.length === 0;
@@ -247,10 +260,8 @@ export default function TodayBoard() {
     linkChanges(goals, after).forEach(({ id, done: d }) => applyLink(id, d));
   };
 
-  const goalIdOf = (id) => {
-    const t = dayTasks.find((x) => x.id === id);
-    return t?.isGoal ? t.goalId : null;
-  };
+  const goalTaskOf = (id) => [...dayTasks, ...listOn(tomorrowKey)].find((x) => x.id === id && x.isGoal) ?? null;
+  const goalIdOf = (id) => goalTaskOf(id)?.goalId ?? null;
 
   const setPicked = (goalId, on, key = todayKey) =>
     update((s) => {
@@ -270,8 +281,9 @@ export default function TodayBoard() {
   const removeTask = (id) => setTasks((list) => list.filter((t) => t.id !== id));
   const patchTask = (id, patch) => {
     if (String(id).startsWith(GOAL_PREFIX)) {
-      const goalId = goalIdOf(id);
-      return writeGoals((list) => list.map((g) => (g.id === goalId ? { ...g, ...patch } : g)));
+      const goal = goalTaskOf(id);
+      if (!goal) return;
+      return writeGoalsOn(parseDateKey(goal.date), (list) => list.map((g) => (g.id === goal.goalId ? { ...g, ...patch } : g)));
     }
     setTasks((list) => list.map((t) => (t.id === id ? { ...t, ...patch } : t)));
   };
@@ -307,7 +319,7 @@ export default function TodayBoard() {
       ),
     );
     if (ids.some((x) => String(x).startsWith(GOAL_PREFIX))) {
-      writeGoals((list) =>
+      writeGoalsOn(focusDate, (list) =>
         list.map((g) => {
           const key = `${GOAL_PREFIX}${g.id}`;
           return rankOf(key) < 0 ? g : { ...g, rank: rankOf(key), ...(key === id ? { priority: group } : {}) };
@@ -432,6 +444,9 @@ export default function TodayBoard() {
     onRepeat: setRepeat,
     canMove,
     roomFor: (task, p) => roomOn(task.date, areaOf(task), p, task.id),
+    // Bouton des tâches « À planifier » : vers le jour affiché
+    planKey: focusKey,
+    planLabel: isTomorrow ? 'Demain' : 'Auj.',
     recurring,
     todayKey,
     tomorrowKey,
@@ -440,34 +455,63 @@ export default function TodayBoard() {
   return (
     <div className="td-board">
       {/* En-tête : la date, l'avancement de la liste affichée */}
-      <header className={`td-hero ${view}${viewDone ? ' full' : ''}`}>
+      <header className={`td-hero ${view}${viewDone && !isTomorrow ? ' full' : ''}${isTomorrow ? ' tomorrow' : ''}`}>
         <div className="td-hero-text">
-          <p className="td-hero-greet">{greeting(now)}</p>
-          <h2 className="td-title">{longDate(todayKey)}</h2>
-          <p className="td-hero-sub">
-            {viewTasks.length === 0
-              ? 'Rien de prévu pour l’instant'
-              : viewDone
-                ? view === 'taff'
-                  ? 'Liste taff vide. Bien joué.'
-                  : 'Liste perso vide. Le reste est à toi.'
-                : `Encore ${viewOpen.length} à faire`}
+          <p className="td-hero-greet">
+            {isTomorrow ? (
+              <>
+                <MoonStar size={12} /> {review ? 'Journée terminée · on prépare demain' : 'On prépare demain'}
+              </>
+            ) : (
+              greeting(now)
+            )}
           </p>
+          <h2 className="td-title">{isTomorrow ? `Demain, ${longDate(tomorrowKey)}` : longDate(todayKey)}</h2>
+          <p className="td-hero-sub">
+            {isTomorrow
+              ? focusTasks.length === 0
+                ? 'Note ce qui t’attend, la tête sera plus légère.'
+                : `${focusTasks.length} tâche${focusTasks.length > 1 ? 's' : ''} prévue${focusTasks.length > 1 ? 's' : ''}`
+              : viewTasks.length === 0
+                ? 'Rien de prévu pour l’instant'
+                : viewDone
+                  ? view === 'taff'
+                    ? 'Liste taff vide. Bien joué.'
+                    : 'Liste perso vide. Le reste est à toi.'
+                  : `Encore ${viewOpen.length} à faire`}
+          </p>
+          <button className="td-day-link" onClick={() => showDay(isTomorrow ? 'today' : 'tomorrow')}>
+            {isTomorrow ? (
+              <>
+                <Undo2 size={13} /> Revoir aujourd’hui
+              </>
+            ) : (
+              <>
+                Voir demain <ArrowRight size={13} />
+              </>
+            )}
+          </button>
         </div>
-        {viewTasks.length > 0 && <ProgressRing done={viewTasks.length - viewOpen.length} total={viewTasks.length} />}
+        {!isTomorrow && viewTasks.length > 0 && (
+          <ProgressRing done={viewTasks.length - viewOpen.length} total={viewTasks.length} />
+        )}
         <button className="td-icon-btn td-hero-settings" onClick={() => setShowSettings(true)} aria-label="Réglages">
           <Settings2 size={17} />
         </button>
       </header>
 
-      {!prepared[todayKey] && (
-        <button className="td-prepare-cta" onClick={() => openPrepare(todayKey)}>
+      {!prepared[focusKey] && (
+        <button className="td-prepare-cta" onClick={() => openPrepare(focusKey)}>
           <span className="td-prepare-icon">
             <Sun size={18} />
           </span>
           <span>
-            <strong>Préparer ma journée</strong>
-            <small>Choisir ce que je fais aujourd’hui, en une minute</small>
+            <strong>{isTomorrow ? 'Préparer demain pas à pas' : 'Préparer ma journée'}</strong>
+            <small>
+              {isTomorrow
+                ? 'Trier, remplir chaque catégorie, choisir le boss'
+                : 'Choisir ce que je fais aujourd’hui, en une minute'}
+            </small>
           </span>
           <ArrowRight size={16} />
         </button>
@@ -481,7 +525,7 @@ export default function TodayBoard() {
               role="tab"
               aria-selected={view === id}
               className={view === id ? 'on' : ''}
-              onClick={() => setManualView(id === autoView ? null : { view: id, auto: autoView })}
+              onClick={() => setManualView(id === autoView ? null : { view: id, auto: `${focusKey}:${autoView}` })}
             >
               <span className={`td-area-dot ${id}`} /> {label}
               <span className="td-view-hours">{id === 'taff' ? workHours : 'hors taff'}</span>
@@ -491,7 +535,7 @@ export default function TodayBoard() {
       )}
 
       <QuickAdd
-        key={view}
+        key={`${focusKey}-${view}`}
         defaultArea={view}
         todayKey={todayKey}
         tomorrowKey={tomorrowKey}
@@ -499,9 +543,11 @@ export default function TodayBoard() {
         settings={settings}
         roomFor={(area, p, key) => roomOn(key, area, p)}
         onAdd={addTask}
+        fixedKey={isTomorrow ? tomorrowKey : null}
+        placeholder={isTomorrow ? 'Ajouter pour demain…' : 'Ajouter une tâche…'}
       />
 
-      {viewDone && (
+      {viewDone && !isTomorrow && (
         <div className="td-cheer">
           <span className="td-cheer-icon">
             <PartyPopper size={22} />
@@ -522,18 +568,24 @@ export default function TodayBoard() {
         settings={settings}
         rowProps={rowProps}
         onReorder={reorder}
-        hasPlace={(p, exceptId) => roomOn(todayKey, view, p, exceptId)}
+        hasPlace={(p, exceptId) => roomOn(focusKey, view, p, exceptId)}
       />
 
       {!boss && viewOpen.some((t) => !t.isGoal) && (
-        <BossPicker candidates={viewOpen.filter((t) => !t.isGoal)} onPick={toggleBoss} />
+        <BossPicker
+          candidates={viewOpen.filter((t) => !t.isGoal)}
+          onPick={toggleBoss}
+          label={isTomorrow ? 'Choisir le boss de demain' : 'Choisir le boss du jour'}
+        />
       )}
 
       {viewTasks.length === 0 && (
         <p className="td-empty">
-          {view === 'taff'
-            ? 'Rien de prévu au taff. Ajoute seulement ce qui compte aujourd’hui.'
-            : 'Rien de prévu en perso. Ajoute seulement ce qui compte aujourd’hui.'}
+          {isTomorrow
+            ? `Rien de prévu ${view === 'taff' ? 'au taff' : 'en perso'} pour demain. Note ce qui te vient, sans tout remplir.`
+            : view === 'taff'
+              ? 'Rien de prévu au taff. Ajoute seulement ce qui compte aujourd’hui.'
+              : 'Rien de prévu en perso. Ajoute seulement ce qui compte aujourd’hui.'}
         </p>
       )}
 
@@ -550,38 +602,7 @@ export default function TodayBoard() {
       )}
 
       <div className="td-folds">
-      {/* Demain, déjà prévu : on le voit, on le modifie, ou on le ramène à aujourd'hui */}
-      {(tomorrowList.length > 0 || review) && (
-        <Fold
-          icon={<CalendarClock size={15} />}
-          title="Demain"
-          count={tomorrowList.filter((t) => !t.done).length}
-          className="td-tomorrow-fold"
-        >
-          {tomorrowList.length === 0 ? (
-            <p className="td-muted">Rien de prévu pour l’instant.</p>
-          ) : (
-            PRIORITIES.map((p) => {
-              const list = tomorrowList.filter((t) => groupOf(t) === p.id);
-              if (!list.length) return null;
-              return (
-                <div key={p.id} className={`td-tomorrow-group ${p.id}`}>
-                  <h4 className="td-tomorrow-title">{p.label}</h4>
-                  <ul className="td-list">
-                    {list.map((t) => (
-                      <TaskRow key={t.id} task={t} inbox {...rowProps} />
-                    ))}
-                  </ul>
-                </div>
-              );
-            })
-          )}
-          <button className="td-small-btn td-fold-action" onClick={() => openPrepare(tomorrowKey)}>
-            <Sun size={13} /> Préparer demain
-          </button>
-        </Fold>
-      )}
-      {unpickedGoals.length > 0 && (
+      {!isTomorrow && unpickedGoals.length > 0 && (
         <Fold
           icon={<Pin size={15} />}
           title="Objectifs de la Semaine"
@@ -604,7 +625,11 @@ export default function TodayBoard() {
       {otherTasks.length > 0 && (
         <Fold
           icon={<span className={`td-area-dot ${otherView}`} />}
-          title={otherView === 'taff' ? `Taff (${workHours || 'pas aujourd’hui'})` : 'Perso, hors taff'}
+          title={
+            otherView === 'taff'
+              ? `Taff (${workHours || (isTomorrow ? 'pas demain' : 'pas aujourd’hui')})`
+              : 'Perso, hors taff'
+          }
           count={otherOpen}
         >
           <ul className="td-list">
@@ -614,7 +639,7 @@ export default function TodayBoard() {
           </ul>
         </Fold>
       )}
-      {overdue.length > 0 && (
+      {!isTomorrow && overdue.length > 0 && (
         <Fold icon={<Undo2 size={15} />} title="Restées d’avant" count={overdue.length} warn>
           <button className="td-link td-fold-action" onClick={bringAllOverdue}>
             Tout ramener à aujourd’hui
@@ -648,24 +673,23 @@ export default function TodayBoard() {
       <section className="td-review-cta">
         {review ? (
           <p className="td-review-done">
-            <Check size={16} /> Bilan fait · {review.done}/{review.total} tâches
+            <Check size={16} /> Journée terminée · {review.done}/{review.total} tâches
             {review.boss ? (review.boss.done ? ' · boss vaincu' : ' · boss reporté') : ''}
             <button className="td-link" onClick={() => setShowReview(true)}>
-              Refaire
+              Refaire le bilan
             </button>
           </p>
-        ) : null}
-        {review && !prepared[tomorrowKey] && (
-          <button className="td-review-btn ready" onClick={() => openPrepare(tomorrowKey)}>
-            <Sun size={16} /> Préparer demain
-          </button>
-        )}
-        {review ? null : (
+        ) : (
           <button
             className={`td-review-btn${reviewTime || allDone ? ' ready' : ''}`}
             onClick={() => setShowReview(true)}
           >
-            <MoonStar size={16} /> Bilan du soir
+            <MoonStar size={16} /> Terminer ma journée
+          </button>
+        )}
+        {review && !isTomorrow && (
+          <button className="td-review-btn ready" onClick={() => showDay('tomorrow')}>
+            Passer à demain <ArrowRight size={16} />
           </button>
         )}
       </section>
@@ -714,7 +738,6 @@ export default function TodayBoard() {
         <ReviewPanel
           todayKey={todayKey}
           dayTasks={dayTasks}
-          prepareNext={!prepared[tomorrowKey]}
           previous={review}
           tomorrowList={listOn(tomorrowKey)}
           settings={settings}
@@ -754,8 +777,10 @@ export default function TodayBoard() {
               };
             });
             setShowReview(false);
-            // Le bilan enchaîne sur la préparation de demain
-            if (!prepared[tomorrowKey]) openPrepare(tomorrowKey);
+            // Journée terminée : la page passe sur demain, prête à recevoir la suite
+            setDayChoice(null);
+            setOpenTask(null);
+            window.scrollTo({ top: 0 });
           }}
         />
       )}
@@ -979,12 +1004,12 @@ function PriorityGroups({ tasks, settings, rowProps, onReorder, hasPlace }) {
 }
 
 // ── Choisir le boss du jour ──────────────────────────────────────
-function BossPicker({ candidates, onPick }) {
+function BossPicker({ candidates, onPick, label }) {
   const [open, setOpen] = useState(false);
   if (!open)
     return (
       <button className="td-choose-boss" onClick={() => setOpen(true)}>
-        <Swords size={14} /> Choisir le boss du jour
+        <Swords size={14} /> {label}
       </button>
     );
   return (
@@ -1012,7 +1037,17 @@ function Fold({ icon, title, count, warn = false, className = '', children }) {
 }
 
 // ── Saisie rapide ────────────────────────────────────────────────
-function QuickAdd({ defaultArea, todayKey, tomorrowKey, hasBoss, settings, roomFor, onAdd, fixedKey = null }) {
+function QuickAdd({
+  defaultArea,
+  todayKey,
+  tomorrowKey,
+  hasBoss,
+  settings,
+  roomFor,
+  onAdd,
+  fixedKey = null,
+  placeholder = 'Ajouter une tâche…',
+}) {
   // Domaine par défaut : celui de la liste affichée
   const [text, setText] = useState('');
   const [area, setArea] = useState(defaultArea);
@@ -1057,7 +1092,7 @@ function QuickAdd({ defaultArea, todayKey, tomorrowKey, hasBoss, settings, roomF
           className="td-add-input"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Ajouter une tâche…"
+          placeholder={placeholder}
           aria-label="Nouvelle tâche"
         />
         <button className="td-add-btn" type="submit" disabled={!parsed.text || blocked} aria-label="Ajouter">
@@ -1161,6 +1196,8 @@ function TaskRow({
   roomFor,
   dragHandle = null,
   rowAttrs = {},
+  planKey,
+  planLabel = 'Auj.',
   recurring,
   todayKey,
   tomorrowKey,
@@ -1202,16 +1239,20 @@ function TaskRow({
             </span>
           )}
         </button>
-        {inbox && !task.isGoal && (
-          <button
-            className="td-small-btn"
-            disabled={!canMove(task, todayKey)}
-            title={canMove(task, todayKey) ? undefined : 'Journée pleine'}
-            onClick={() => onMove(task.id, todayKey)}
-          >
-            Auj. <ArrowRight size={13} />
-          </button>
-        )}
+        {inbox && !task.isGoal && (() => {
+          // Sans date : vers le jour affiché ; déjà sur demain : vers aujourd'hui
+          const target = !task.date ? planKey ?? todayKey : todayKey;
+          return (
+            <button
+              className="td-small-btn"
+              disabled={!canMove(task, target)}
+              title={canMove(task, target) ? undefined : 'Journée pleine'}
+              onClick={() => onMove(task.id, target)}
+            >
+              {target === todayKey ? 'Auj.' : planLabel} <ArrowRight size={13} />
+            </button>
+          );
+        })()}
         {dragHandle}
       </div>
 
@@ -1744,7 +1785,6 @@ function RecapStep({ planned, dayLabel }) {
 function ReviewPanel({
   todayKey,
   dayTasks,
-  prepareNext,
   previous,
   tomorrowList,
   settings,
@@ -1887,7 +1927,7 @@ function ReviewPanel({
             Plus tard
           </button>
           <button className="btn-primary" onClick={() => onApply({ decisions, note })}>
-            {prepareNext ? 'Valider et préparer demain' : 'Valider le bilan'}
+            <MoonStar size={15} /> Terminer ma journée
           </button>
         </div>
       </div>
