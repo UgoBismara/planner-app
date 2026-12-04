@@ -25,3 +25,12 @@ dist-ssr
 
 .vercel
 .env*
+
+# État local du tri WikiMasters
+.wikimasters-tri.json
+# Album des années WikiMasters (généré par wm:tri)
+wikimasters-album.html
+# Session WikiMasters renouvelée par wm:tri (contient un jeton)
+.wikimasters-session.json
+# Cache des listes de cartes WikiMasters (wm:tri)
+.wikimasters-cache.json

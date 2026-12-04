@@ -1,0 +1,383 @@
+<title>Album des Années</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: an almanac page. Summary up top, then the album: one 10×10 stamp sheet per century. */
+:root {
+  --bg: #eef1f5;
+  --paper: #ffffff;
+  --ink: #18202c;
+  --muted: #5d6878;
+  --line: #d5dbe4;
+  --accent: #2448c7;
+  --accent-soft: #dfe6fb;
+  --absent: #c3cad5;
+  --r-C: #7c8796;
+  --r-PC: #1f9d55;
+  --r-R: #1f6fe0;
+  --r-SR: #8a3fd1;
+  --r-UR: #d39a00;
+  --f-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --f-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f141c; --paper: #171e29; --ink: #e8edf4; --muted: #96a2b3; --line: #2a3443;
+    --accent: #7d9bff; --accent-soft: #1f2b4d; --absent: #3a4555;
+    --r-C: #95a0ae; --r-PC: #3cc477; --r-R: #4f94ff; --r-SR: #b07cf0; --r-UR: #f2c033;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f141c; --paper: #171e29; --ink: #e8edf4; --muted: #96a2b3; --line: #2a3443;
+  --accent: #7d9bff; --accent-soft: #1f2b4d; --absent: #3a4555;
+  --r-C: #95a0ae; --r-PC: #3cc477; --r-R: #4f94ff; --r-SR: #b07cf0; --r-UR: #f2c033;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 28px 56px;
+}
+.wrap { max-width: 1180px; margin: 0 auto; display: grid; gap: 36px; }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; line-height: 1.1; }
+h2 { font-size: 1.45rem; font-weight: 700; }
+.eyebrow { font-size: .72rem; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); font-weight: 600; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* Hero */
+.hero { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 28px; align-items: end; }
+.hero h1 { font-size: clamp(2rem, 5vw, 3.2rem); font-weight: 800; letter-spacing: -.02em; }
+.hero p { color: var(--muted); margin: 10px 0 0; max-width: 60ch; }
+.big { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.big .pct { font-family: var(--f-display); font-weight: 800; font-size: clamp(3.4rem, 9vw, 5.4rem); line-height: .9; color: var(--accent); letter-spacing: -.03em; }
+.big .of { font-family: var(--f-mono); color: var(--muted); }
+.meter { height: 10px; border-radius: 99px; background: var(--line); overflow: hidden; margin-top: 14px; }
+.meter > span { display: block; height: 100%; background: var(--accent); }
+.badges { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.badge { font-size: .8rem; padding: 4px 10px; border-radius: 99px; background: var(--accent-soft); color: var(--ink); font-weight: 500; }
+
+/* Summary panels */
+.panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+.panel { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 20px; display: grid; gap: 14px; align-content: start; min-width: 0; }
+.rows { display: grid; gap: 9px; }
+.row { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr) 5.6rem; gap: 10px; align-items: center; font-size: .9rem; }
+.row .lbl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .bar { height: 8px; background: var(--line); border-radius: 99px; overflow: hidden; }
+.row .bar span { display: block; height: 100%; border-radius: 99px; }
+.row .val { font-family: var(--f-mono); font-size: .8rem; text-align: right; color: var(--muted); }
+.targets { display: grid; gap: 14px; }
+.target h3 { font-size: 1rem; font-weight: 700; display: flex; justify-content: space-between; gap: 8px; }
+.target h3 small { font-family: var(--f-mono); font-weight: 400; color: var(--muted); font-size: .8rem; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+.chip { font-family: var(--f-mono); font-size: .78rem; padding: 2px 7px; border-radius: 6px; border: 1.5px solid var(--c, var(--line)); background: transparent; color: var(--ink); cursor: pointer; }
+.chip:hover, .chip:focus-visible { background: var(--accent-soft); outline: none; }
+
+/* Album */
+.album-head { display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: end; justify-content: space-between; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--paper); }
+.seg button { font: inherit; font-size: .85rem; padding: 7px 12px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.seg button:focus-visible, #find:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#find { font: inherit; font-family: var(--f-mono); font-size: .9rem; width: 9.5rem; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: .8rem; color: var(--muted); }
+.legend i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+
+.detail { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; box-shadow: 0 6px 18px -12px rgb(0 0 0 / .35); min-height: 52px; }
+.detail .yr { font-family: var(--f-display); font-weight: 800; font-size: 1.35rem; }
+.detail .meta { color: var(--muted); font-size: .88rem; }
+.detail a { color: var(--accent); font-size: .88rem; }
+
+.sheets { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 16px; }
+.sheet { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: grid; gap: 8px; align-content: start; }
+.sheet header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.sheet h3 { font-size: .98rem; font-weight: 700; }
+.sheet .sp { font-family: var(--f-mono); font-size: .75rem; color: var(--muted); }
+.sheet.full { border-color: var(--r-UR); box-shadow: inset 0 0 0 1px var(--r-UR); }
+.grid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; }
+.cell { aspect-ratio: 1; max-width: 100%; border-radius: 3px; border: 1.5px solid var(--c); background: transparent; padding: 0; cursor: pointer; position: relative; }
+.cell.own { background: var(--c); }
+.cell.miss { opacity: .55; }
+.cell.none { border: 0; cursor: default; background: radial-gradient(circle, var(--absent) 18%, transparent 22%); }
+.cell:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; z-index: 1; }
+.cell.sel { outline: 2.5px solid var(--ink); outline-offset: 1px; z-index: 2; }
+.filter-missing .cell.own { opacity: .15; }
+.filter-missing .cell.miss { opacity: 1; }
+.filter-owned .cell.miss { opacity: .12; }
+.ancient { display: flex; flex-wrap: wrap; gap: 5px; }
+
+/* Goals strip + Ugo collection */
+.goals { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.goal { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; display: grid; gap: 8px; text-decoration: none; color: inherit; }
+.goal:hover, .goal:focus-visible { border-color: var(--accent); outline: none; }
+.goal .top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.goal h3 { font-size: 1.15rem; font-weight: 800; }
+.goal .p { font-family: var(--f-display); font-weight: 800; font-size: 1.9rem; color: var(--accent); line-height: 1; }
+.goal .sub { font-family: var(--f-mono); font-size: .8rem; color: var(--muted); }
+.ugo-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.ugo { display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 10px; align-items: center; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--paper); color: inherit; text-decoration: none; }
+.ugo .dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--c); }
+.ugo.own .dot { background: var(--c); }
+.ugo .nm { font-weight: 600; font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ugo .ct { font-size: .76rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ugo.miss { border-style: dashed; }
+.ugo.own { opacity: .62; }
+.ugo:hover, .ugo:focus-visible { border-color: var(--accent); opacity: 1; outline: none; }
+.subhead { font-family: var(--f-display); font-weight: 700; font-size: 1rem; margin: 6px 0 0; }
+.foot { color: var(--muted); font-size: .82rem; max-width: 80ch; }
+
+@media (max-width: 720px) {
+  .hero { grid-template-columns: 1fr; }
+  .row { grid-template-columns: 7.2rem minmax(0, 1fr) 5.2rem; }
+  .sheets { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+  .grid { gap: 2px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .meter > span, .row .bar span { transition: width .6s ease-out; }
+}
+</style>
+
+<div class="wrap">
+  <section class="hero">
+    <div>
+      <div class="eyebrow">WikiMasters · étiquette Année · relevé du <span id="snap"></span></div>
+      <h1>Album des Années</h1>
+      <p>Chaque année de notre calendrier qui existe en carte sur WikiMasters, de la haute Antiquité au XXII<sup>e</sup> siècle. Un carré plein est une carte que tu possèdes, un carré vide une année qui te manque.</p>
+    </div>
+    <div>
+      <div class="big"><span class="pct num" id="pct"></span><span class="of num" id="of"></span></div>
+      <div class="meter"><span id="meter"></span></div>
+      <div class="badges" id="badges"></div>
+    </div>
+  </section>
+
+  <section class="goals" aria-label="Collections à finir en premier">
+    <a class="goal" href="#annees"><div class="top"><h3>Années</h3><span class="p num" id="g-years"></span></div><div class="meter"><span id="g-years-m"></span></div><span class="sub num" id="g-years-s"></span></a>
+    <a class="goal" href="#ugo"><div class="top"><h3>Les Ugo</h3><span class="p num" id="g-ugo"></span></div><div class="meter"><span id="g-ugo-m"></span></div><span class="sub num" id="g-ugo-s"></span></a>
+  </section>
+
+  <section id="ugo" style="display:grid;gap:12px">
+    <div><div class="eyebrow">Collection Ugo</div><h2>Tous les Ugo de WikiMasters</h2></div>
+    <h3 class="subhead" id="ugo-miss-h"></h3>
+    <div class="ugo-list" id="ugo-miss"></div>
+    <h3 class="subhead" id="ugo-own-h"></h3>
+    <div class="ugo-list" id="ugo-own"></div>
+  </section>
+
+  <section class="panels" id="annees">
+    <div class="panel">
+      <div><div class="eyebrow">Par époque</div><h2>Où tu en es</h2></div>
+      <div class="rows" id="eras"></div>
+    </div>
+    <div class="panel">
+      <div><div class="eyebrow">Par rareté</div><h2>Ce que valent tes années</h2></div>
+      <div class="rows" id="rar"></div>
+    </div>
+    <div class="panel">
+      <div><div class="eyebrow">Prochains objectifs</div><h2>Les siècles les plus proches</h2></div>
+      <div class="targets" id="targets"></div>
+    </div>
+  </section>
+
+  <section style="display:grid;gap:16px">
+    <div class="album-head">
+      <div><div class="eyebrow">L'album</div><h2>Siècle par siècle</h2></div>
+      <div class="controls">
+        <div class="seg" role="group" aria-label="Afficher">
+          <button type="button" id="f-all" aria-pressed="true">Tout</button>
+          <button type="button" id="f-missing" aria-pressed="false">Manquantes</button>
+          <button type="button" id="f-owned" aria-pressed="false">Possédées</button>
+        </div>
+        <input id="find" type="text" inputmode="numeric" placeholder="Aller à… 1515" aria-label="Aller à une année (négatif pour av. J.-C.)">
+      </div>
+    </div>
+    <div class="legend" id="legend"></div>
+    <div class="detail" id="detail" aria-live="polite"><span class="meta">Touche une case pour voir l'année.</span></div>
+    <div class="sheets" id="sheets"></div>
+    <p class="foot">Les petits points marquent des années sans carte sur WikiMasters (une grande partie du premier millénaire av. J.-C., et 2080). Les titres en « 007 », « 011 » ou au-delà de 2200 (« 8964 », « 6666 ») ne sont pas des années et sont écartés. Les années manquantes sont déjà dans ta liste de souhaits.</p>
+  </section>
+</div>
+
+<script id="data" type="application/json">__DATA__</script>
+<script id="ugo-data" type="application/json">__UGO__</script>
+<script>
+(() => {
+  const SNAP = '__SNAP__';
+  const RAR = ['C', 'PC', 'R', 'SR', 'UR'];
+  const RAR_NAME = { C: 'Commune', PC: 'Peu commune', R: 'Rare', SR: 'Super rare', UR: 'Ultra rare' };
+  const cards = JSON.parse(document.getElementById('data').textContent)
+    .map(([y, r, v, t, o]) => ({ y, r, v, t, o }));
+  const byYear = new Map(cards.map((c) => [c.y, c]));
+  const $ = (id) => document.getElementById(id);
+  const fmt = (n) => n.toLocaleString('fr-FR');
+  const pctOf = (a, b) => (b ? (100 * a / b) : 0);
+  const pctStr = (a, b) => pctOf(a, b).toLocaleString('fr-FR', { maximumFractionDigits: 1, minimumFractionDigits: 1 }) + ' %';
+  const label = (y) => (y < 0 ? `${-y} av. J.-C.` : String(y));
+  const roman = (n) => [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']].reduce((s, [v, r]) => { while (n >= v) { s += r; n -= v; } return s; }, '');
+  const centuryName = (c) => (c < 0 ? `${roman(-c)}${c === -1 ? 'er' : 'e'} s. av. J.-C.` : `${roman(c)}${c === 1 ? 'er' : 'e'} siècle`);
+  const dateFr = (iso) => new Date(iso + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+
+  $('snap').textContent = dateFr(SNAP);
+  const owned = cards.filter((c) => c.o);
+  $('pct').textContent = pctStr(owned.length, cards.length);
+  $('of').textContent = `${fmt(owned.length)} / ${fmt(cards.length)} années`;
+  $('meter').style.width = pctOf(owned.length, cards.length) + '%';
+
+  // Goals strip
+  const goal = (key, have, total) => {
+    $(`g-${key}`).textContent = pctStr(have, total);
+    $(`g-${key}-m`).style.width = pctOf(have, total) + '%';
+    $(`g-${key}-s`).textContent = `${fmt(have)} / ${fmt(total)} · ${fmt(total - have)} manquante${total - have > 1 ? 's' : ''}`;
+  };
+  goal('years', owned.length, cards.length);
+
+  // Ugo collection: missing first (the goal), owned below
+  const ugos = JSON.parse(document.getElementById('ugo-data').textContent)
+    .map(([t, r, v, cat, o]) => ({ t, r, v, cat, o }));
+  const ugoOwned = ugos.filter((u) => u.o);
+  const ugoMissing = ugos.filter((u) => !u.o);
+  goal('ugo', ugoOwned.length, ugos.length);
+  const esc = (s) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+  const ugoTile = (u) => `<a class="ugo ${u.o ? 'own' : 'miss'}" style="--c:var(--r-${u.r})" href="https://fr.wikipedia.org/wiki/${encodeURIComponent(u.t.replace(/ /g, '_'))}" target="_blank" rel="noopener" title="${esc(u.t)} · ${RAR_NAME[u.r] ?? u.r}${u.o ? ' · obtenue le ' + dateFr(u.o) : ' · dans ta liste de souhaits'}">
+      <span class="dot"></span><span style="min-width:0"><div class="nm">${esc(u.t)}</div><div class="ct">${esc(u.cat || (RAR_NAME[u.r] ?? u.r))}</div></span></a>`;
+  $('ugo-miss-h').textContent = `Il t'en manque ${ugoMissing.length}`;
+  $('ugo-miss').innerHTML = ugoMissing.map(ugoTile).join('');
+  $('ugo-own-h').textContent = `Déjà dans ta collection (${ugoOwned.length})`;
+  $('ugo-own').innerHTML = ugoOwned.map(ugoTile).join('');
+
+  // Centuries: AD c covers (c-1)*100+1 … c*100 ; BC c (negative) covers -(|c|*100) … -((|c|-1)*100+1)
+  const centuryOf = (y) => (y > 0 ? Math.ceil(y / 100) : -Math.ceil(-y / 100));
+  const yearsOfCentury = (c) => {
+    const out = [];
+    if (c > 0) for (let y = (c - 1) * 100 + 1; y <= c * 100; y++) out.push(y);
+    else for (let y = c * 100; y <= (c + 1) * 100 - 1; y++) out.push(y);
+    return out;
+  };
+  const stat = (list) => ({ have: list.filter((c) => c.o).length, total: list.length });
+
+  // Badges: complete decades, best century, newest catch
+  const decades = new Map();
+  for (const c of cards) {
+    if (c.y < -600) continue;
+    const k = c.y > 0 ? Math.floor((c.y - 1) / 10) : -Math.floor((-c.y - 1) / 10) - 1;
+    const d = decades.get(k) ?? { have: 0, total: 0 };
+    d.total++; if (c.o) d.have++;
+    decades.set(k, d);
+  }
+  const fullDecades = [...decades.values()].filter((d) => d.total >= 5 && d.have === d.total).length;
+  const recent = owned.filter((c) => c.o === SNAP).length;
+  const centuries = [...new Set(cards.filter((c) => c.y >= -600).map((c) => centuryOf(c.y)))].sort((a, b) => a - b);
+  const cStats = centuries.map((c) => ({ c, ...stat(cards.filter((x) => x.y >= -600 && centuryOf(x.y) === c)) }));
+  const best = [...cStats].filter((s) => s.total >= 50).sort((a, b) => pctOf(b.have, b.total) - pctOf(a.have, a.total))[0];
+  const badges = [
+    `${fullDecades} décennie${fullDecades > 1 ? 's' : ''} complète${fullDecades > 1 ? 's' : ''}`,
+    best && `Meilleur siècle : ${centuryName(best.c)} (${pctStr(best.have, best.total)})`,
+    recent && `${recent} obtenue${recent > 1 ? 's' : ''} le jour du relevé`,
+  ].filter(Boolean);
+  $('badges').innerHTML = badges.map((b) => `<span class="badge">${b}</span>`).join('');
+
+  // Eras
+  const ERAS = [
+    ['Avant J.-C.', (y) => y < 0],
+    ['1 – 500', (y) => y >= 1 && y <= 500],
+    ['501 – 1000', (y) => y >= 501 && y <= 1000],
+    ['1001 – 1500', (y) => y >= 1001 && y <= 1500],
+    ['1501 – 1800', (y) => y >= 1501 && y <= 1800],
+    ['XIXe siècle', (y) => y >= 1801 && y <= 1900],
+    ['XXe siècle', (y) => y >= 1901 && y <= 2000],
+    ['XXIe siècle', (y) => y >= 2001 && y <= 2100],
+    ['Après 2100', (y) => y > 2100],
+  ];
+  const rowHtml = (lbl, s, color) => `<div class="row"><span class="lbl">${lbl}</span><span class="bar"><span style="width:${pctOf(s.have, s.total)}%;background:${color}"></span></span><span class="val num">${s.have}/${s.total}</span></div>`;
+  $('eras').innerHTML = ERAS.map(([lbl, f]) => rowHtml(lbl, stat(cards.filter((c) => f(c.y))), 'var(--accent)')).join('');
+  $('rar').innerHTML = RAR.filter((r) => cards.some((c) => c.r === r))
+    .map((r) => rowHtml(RAR_NAME[r], stat(cards.filter((c) => c.r === r)), `var(--r-${r})`)).join('')
+    + `<p class="foot" style="margin:4px 0 0">Plus une année est lue sur Wikipédia, plus sa carte est rare : les années récentes et les grandes dates tirent vers le Rare et le Super rare.</p>`;
+
+  // Targets: centuries with at least 60 cards, fewest missing first
+  const targets = cStats.filter((s) => s.total >= 60 && s.have < s.total)
+    .sort((a, b) => (a.total - a.have) - (b.total - b.have)).slice(0, 3);
+  $('targets').innerHTML = targets.map((s) => {
+    const missing = cards.filter((x) => x.y >= -600 && centuryOf(x.y) === s.c && !x.o);
+    const shown = missing.slice(0, 24);
+    return `<div class="target"><h3>${centuryName(s.c)}<small>${s.total - s.have} manquante${s.total - s.have > 1 ? 's' : ''}</small></h3>
+      <div class="chips">${shown.map((x) => `<button type="button" class="chip" data-y="${x.y}" style="--c:var(--r-${x.r})">${label(x.y)}</button>`).join('')}${missing.length > shown.length ? `<span class="foot">+ ${missing.length - shown.length}</span>` : ''}</div></div>`;
+  }).join('');
+
+  // Legend
+  $('legend').innerHTML = RAR.filter((r) => cards.some((c) => c.r === r))
+    .map((r) => `<span><i style="background:var(--r-${r})"></i>${RAR_NAME[r]}</span>`).join('')
+    + `<span><i style="border:1.5px solid var(--r-C)"></i>Manquante</span><span><i style="background:radial-gradient(circle,var(--absent) 30%,transparent 34%)"></i>Pas de carte</span>`;
+
+  // Album sheets
+  const cellHtml = (y) => {
+    const c = byYear.get(y);
+    if (!c) return `<span class="cell none" title="${label(y)} : pas de carte"></span>`;
+    return `<button type="button" class="cell ${c.o ? 'own' : 'miss'}" data-y="${y}" style="--c:var(--r-${c.r})" aria-label="${label(y)}, ${c.o ? 'possédée' : 'manquante'}"></button>`;
+  };
+  const ancient = cards.filter((c) => c.y < -600);
+  let html = '';
+  if (ancient.length) {
+    const s = stat(ancient);
+    html += `<article class="sheet"><header><h3>Haute Antiquité</h3><span class="sp num">${s.have}/${s.total}</span></header>
+      <div class="ancient">${ancient.map((c) => `<button type="button" class="chip" data-y="${c.y}" style="--c:var(--r-${c.r});${c.o ? 'background:var(--r-' + c.r + ');color:var(--paper)' : ''}">${label(c.y)}</button>`).join('')}</div></article>`;
+  }
+  for (const s of cStats) {
+    const years = yearsOfCentury(s.c);
+    html += `<article class="sheet${s.have === s.total ? ' full' : ''}" id="c${s.c}"><header><h3>${centuryName(s.c)}</h3><span class="sp num">${s.have}/${s.total}</span></header>
+      <div class="grid">${years.map(cellHtml).join('')}</div></article>`;
+  }
+  $('sheets').innerHTML = html;
+
+  // Detail panel
+  let selected = null;
+  const show = (y) => {
+    const c = byYear.get(y);
+    if (!c) return;
+    selected?.classList.remove('sel');
+    selected = document.querySelector(`.cell[data-y="${y}"]`);
+    selected?.classList.add('sel');
+    const status = c.o ? `Obtenue le ${dateFr(c.o)}` : 'Manquante, dans ta liste de souhaits';
+    const views = c.v ? ` · ${fmt(c.v)} vues` : '';
+    $('detail').innerHTML = `<span class="yr">${label(y)}</span>
+      <span class="meta"><b style="color:var(--r-${c.r})">${RAR_NAME[c.r] ?? c.r}</b> · ${status}${views}</span>
+      <a href="https://fr.wikipedia.org/wiki/${encodeURIComponent(c.t.replace(/ /g, '_'))}" target="_blank" rel="noopener">Article Wikipédia</a>`;
+  };
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-y]');
+    if (!el) return;
+    const y = Number(el.dataset.y);
+    show(y);
+    if (el.classList.contains('chip') && !el.closest('.ancient')) {
+      document.querySelector(`.cell[data-y="${y}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  });
+
+  // Filters
+  const sheets = $('sheets');
+  const filters = { 'f-all': '', 'f-missing': 'filter-missing', 'f-owned': 'filter-owned' };
+  for (const id of Object.keys(filters)) {
+    $(id).addEventListener('click', () => {
+      sheets.classList.remove('filter-missing', 'filter-owned');
+      if (filters[id]) sheets.classList.add(filters[id]);
+      for (const other of Object.keys(filters)) $(other).setAttribute('aria-pressed', String(other === id));
+    });
+  }
+
+  // Jump to a year
+  $('find').addEventListener('change', (e) => {
+    const raw = e.target.value.trim().toLowerCase();
+    const n = parseInt(raw, 10);
+    if (Number.isNaN(n)) return;
+    const y = /av|-/.test(raw) ? -Math.abs(n) : n;
+    if (!byYear.has(y)) { $('detail').innerHTML = `<span class="yr">${label(y)}</span><span class="meta">Pas de carte pour cette année sur WikiMasters.</span>`; return; }
+    show(y);
+    document.querySelector(`.cell[data-y="${y}"], .chip[data-y="${y}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+})();
+</script>
