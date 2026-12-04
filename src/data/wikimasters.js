@@ -108,6 +108,23 @@ export function addDays(iso, n) {
 // comptent dans les journées parfaites
 export const isDrawCard = (c) => !c.bonus && !c.commune;
 
+// Rattrapage : jours sans aucun tirage (onglet pas ouvert ce jour-là) depuis le
+// premier tirage, sur les CATCHUP_DAYS derniers jours au plus, du plus ancien au plus récent
+export const CATCHUP_DAYS = 30;
+export function missedDays(cards, today) {
+  const drawn = new Set(cards.filter(isDrawCard).map((c) => c.date));
+  if (!drawn.size) return [];
+  const first = [...drawn].sort()[0];
+  const out = [];
+  for (let back = CATCHUP_DAYS; back >= 1; back--) {
+    const d = new Date(`${today}T12:00:00`);
+    d.setDate(d.getDate() - back);
+    const iso = new Intl.DateTimeFormat('fr-CA').format(d);
+    if (iso > first && !drawn.has(iso)) out.push(iso);
+  }
+  return out;
+}
+
 export const daysBetween = (a, b) =>
   Math.round((new Date(`${b}T12:00:00`) - new Date(`${a}T12:00:00`)) / 86400000);
 

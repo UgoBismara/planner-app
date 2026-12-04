@@ -58,6 +58,7 @@ import {
   GAME_NAME,
   RARITIES,
   isDrawCard,
+  missedDays,
   isShiny,
   levelOf,
   rarityOf,
@@ -261,6 +262,27 @@ export default function CardsBoard() {
           added = fresh.length;
           return added > 0 ? [...fresh, ...list] : null;
         });
+      }
+      // Rattrapage des jours où l'onglet n'a pas été ouvert : un tirage de base
+      // (sans flair) par jour manqué, daté de ce jour-là. Firestore relu avant
+      // chaque écriture : un jour déjà rattrapé ailleurs n'est pas doublé.
+      let caughtUp = 0;
+      const missed = missedDays(latest.current.cards, today);
+      for (const day of missed) {
+        const batch = [];
+        for (let i = 0; i < CARDS_PER_DAY; i++) batch.push({ ...take(await drawCard(ids, titles)), date: day, rattrapage: true });
+        await writeStoredValue(CARDS_KEY, (base) => {
+          const list = Array.isArray(base) ? base : [];
+          if (list.some((c) => isDrawCard(c) && c.date === day)) return null;
+          const takenIds = new Set([...list, ...latest.current.cards].map((c) => c.id));
+          const takenTitles = new Set([...list, ...latest.current.cards].map((c) => titleKey(c.title)));
+          const fresh = batch.filter((c) => !takenIds.has(c.id) && !takenTitles.has(titleKey(c.title)));
+          caughtUp += fresh.length;
+          return fresh.length > 0 ? [...list, ...fresh] : null;
+        });
+      }
+      if (caughtUp > 0) {
+        showToast({ kind: 'bonus', text: `${caughtUp} cartes rattrapées sur ${missed.length} jour${missed.length > 1 ? 's' : ''} manqué${missed.length > 1 ? 's' : ''}` });
       }
       // Carte commune du défi : une par jour, Firestore relu avant d'écrire (un
       // seul tirage même si deux appareils ouvrent l'onglet en même temps)

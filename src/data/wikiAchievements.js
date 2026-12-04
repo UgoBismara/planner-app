@@ -114,7 +114,8 @@ export function buildContext({ cards, caught, level, fx, econ, research = {} }) 
     silverThemes: realThemes.filter((t) => ['silver', 'gold', 'diamond'].includes(tierOf(theme.get(t.id) ?? 0)?.id)).length,
     letters: new Set(got.map((c) => initialOf(c.title)).filter(Boolean)).size,
     weekend,
-    late: got.some((c) => isDrawCard(c) && (new Date(caught[c.id]) - new Date(c.date)) / DAY >= 7),
+    // Les cartes rattrapées après coup ne comptent pas (trop facile)
+    late: got.some((c) => isDrawCard(c) && !c.rattrapage && (new Date(caught[c.id]) - new Date(c.date)) / DAY >= 7),
     questsDone: econ.quests.dailyDone,
     questFullDays: econ.quests.fullDays,
     weeklyDone: econ.quests.weeklyDone,
