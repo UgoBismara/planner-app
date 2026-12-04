@@ -528,6 +528,14 @@
   cursor: pointer;
 }
 
+/* Bandeau d'un événement de plusieurs jours (ou de toute la journée) : il reste en
+   fond, pleine largeur, et les activités qui ont lieu pendant lui passent par-dessus
+   sans se faire réduire de moitié. Le liseré laissé à gauche le garde cliquable. */
+.cal-activity-block.block-span {
+  cursor: pointer;
+  opacity: 0.85;
+}
+
 .multiday-cont-label {
   font-size: 0.65rem;
   color: var(--text-secondary);
@@ -1180,6 +1188,14 @@
 .activity-form h3 {
   margin: 0 0 1rem;
   font-size: 1.1rem;
+}
+
+/* Précision sous un champ du formulaire (jour de fin, événement reporté…) */
+.form-note {
+  margin: 0 0 0.75rem;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: var(--text-secondary);
 }
 
 .field-hint {

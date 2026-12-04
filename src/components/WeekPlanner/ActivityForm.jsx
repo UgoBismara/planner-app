@@ -16,6 +16,10 @@ function shortDate(d) {
   return d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 }
 
+function longDate(d) {
+  return d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
 function toMin(t) {
   const [h, m] = t.split(':').map(Number);
   return h * 60 + m;
@@ -153,7 +157,7 @@ function pickDistinctColor(usedColors) {
 // (cocher ✓ l'événement les compte)
 // minWeekShift : nombre de semaines que l'on peut reculer depuis la semaine affichee
 // (l'application n'ouvre pas les semaines anterieures a sa date plancher).
-export default function ActivityForm({ dayIndex, days, activity, existingActivities, quests = [], minWeekShift = 0, canMoveWeek = true, onAdd, onAddRecurring, onEdit, onDelete, onClose }) {
+export default function ActivityForm({ dayIndex, days, activity, existingActivities, quests = [], minWeekShift = 0, canMoveDate = true, onAdd, onAddRecurring, onEdit, onDelete, onClose }) {
   const isEditMode = !!activity;
   const effectiveDayIndex = activity?._isContinuation ? activity._storedDayIndex : (dayIndex ?? 0);
 
@@ -172,6 +176,16 @@ export default function ActivityForm({ dayIndex, days, activity, existingActivit
   // vers une autre semaine sans quitter le formulaire.
   const [weekShift, setWeekShift] = useState(0);
   const shiftedDays = days ? days.map((d) => addWeeks(d, weekShift)) : null;
+  // Dernier jour d'un événement de plusieurs jours, d'après le jour de départ retenu
+  const startDate = (shiftedDays ?? days)?.[isEditMode ? targetDay : effectiveDayIndex];
+  const endDate =
+    startDate && endDayOffset > 0
+      ? (() => {
+          const d = new Date(startDate);
+          d.setDate(d.getDate() + endDayOffset);
+          return d;
+        })()
+      : null;
   const [questIds, setQuestIds] = useState(activity?.questIds ?? []);
   // Type choisi ; null = deviné d'après le titre, 'none' = sans type (couleur libre)
   const [category, setCategory] = useState(activity?.category ?? null);
@@ -199,9 +213,16 @@ export default function ActivityForm({ dayIndex, days, activity, existingActivit
       // Toujours présents, pour qu'un lien ou un type retiré disparaisse aussi à la modification
       questIds,
       category,
-      ...(isAllDay ? { allDay: true } : {}),
-      ...(endDayOffset > 0 && !isRecurring && !isAllDay ? { endDayOffset } : {}),
-      ...(isEditMode && !isRecurring ? { targetDay, targetWeekShift: weekShift } : {}),
+      // Toujours transmis : une clé absente ne supprime rien, décocher « toute la
+      // journée » ou revenir à un seul jour laissait donc l'ancienne valeur en place.
+      allDay: isAllDay || undefined,
+      endDayOffset:
+        endDayOffset > 0 && !isRecurring && !isAllDay ? endDayOffset : undefined,
+      // Sans sélecteur de date, on n'envoie pas de jour cible : handleEdit déduit
+      // alors le jour stocké de l'événement lui-même, conversion d'après-minuit incluse.
+      ...(isEditMode && !isRecurring && canMoveDate
+        ? { targetDay, targetWeekShift: weekShift }
+        : {}),
     };
 
     if (isEditMode) {
@@ -233,12 +254,19 @@ export default function ActivityForm({ dayIndex, days, activity, existingActivit
             />
           </div>
 
-          {/* Sélecteur de jour et de semaine (édition uniquement, hors récurrent) */}
-          {isEditMode && !isRecurring && (
+          {/* Date modifiable depuis la semaine où l'événement est stocké : un report
+              de plusieurs jours vu depuis une semaine ultérieure n'y est pas. */}
+          {isEditMode && !isRecurring && !canMoveDate && (
+            <p className="form-note">
+              Événement commencé une semaine plus tôt : sa date se modifie depuis la
+              semaine où il démarre.
+            </p>
+          )}
+          {isEditMode && !isRecurring && canMoveDate && (
             <div className="form-group">
               <div className="day-picker-head">
                 <label>Jour</label>
-                {shiftedDays && canMoveWeek && (
+                {shiftedDays && (
                   <div className="week-shift-picker">
                     <button
                       type="button"
@@ -327,6 +355,11 @@ export default function ActivityForm({ dayIndex, days, activity, existingActivit
                   />
                 </div>
               </div>
+              {endDayOffset > 0 && endDate && (
+                <p className="form-note">
+                  L&rsquo;heure de fin est celle du dernier jour, le {longDate(endDate)}.
+                </p>
+              )}
               {endDayOffset === 0 && hasTimeOverlap(time, endTime, existingActivities) && (
                 <p className="overlap-warning">
                   <TriangleAlert size={14} aria-hidden="true" />

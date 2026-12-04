@@ -298,6 +298,17 @@ function computeGridStartHour(days, weekKey, weekData, recurring, exceptions, re
   return Math.max(POST_MIDNIGHT_MAX_HOUR, earliest);
 }
 
+// Événement qui occupe la colonne entière : plusieurs jours, ou toute la journée.
+// Il ne concourt pas pour la largeur, sinon il écraserait de moitié les activités qui
+// ont lieu pendant lui ; il passe en fond et leur laisse toute la place.
+function isSpanBlock(a) {
+  return Boolean(a.allDay || (a.endDayOffset ?? 0) > 0 || a._isContinuation);
+}
+
+// Liseré laissé à gauche à chaque bandeau, pour qu'il reste visible et cliquable
+// sous les activités posées par-dessus.
+const SPAN_RIBBON_PX = 10;
+
 // Assigns each timed event a column index so that overlapping events share space side by side.
 function computeLayout(timedEvents) {
   if (timedEvents.length === 0) return [];
@@ -708,6 +719,17 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
   );
   const MULTIDAY_DISPLAY_START = `${String(START_HOUR).padStart(2, "0")}:00`;
 
+  // Fin d'un événement de plusieurs jours, telle qu'elle s'affiche sur son dernier jour.
+  // Sans heure de fin, le bloc va jusqu'au bas de la journée. Une fin antérieure à
+  // l'ouverture de la grille (ou pile dessus) n'a pas de hauteur : timeToCalEnd la
+  // renverrait au lendemain et le bloc remplirait tout le dernier jour, d'où le filet.
+  const multidayEnd = (endTime) => {
+    if (!endTime) return MULTIDAY_DISPLAY_END;
+    return timeToCalMin(endTime) > timeToCalMin(MULTIDAY_DISPLAY_START)
+      ? endTime
+      : `${String(START_HOUR).padStart(2, "0")}:30`;
+  };
+
   const minutesToTime = (min) => {
     const clamped = Math.max(START_MIN, Math.min(END_HOUR * 60 - 1, min));
     const h = Math.floor(clamped / 60) % 24;
@@ -1116,7 +1138,7 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
           _isLastDay: isLastDay,
           _displayTime: MULTIDAY_DISPLAY_START,
           _displayEndTime: isLastDay
-            ? a.endTime || MULTIDAY_DISPLAY_END
+            ? multidayEnd(a.endTime)
             : MULTIDAY_DISPLAY_END,
         });
       }
@@ -1149,7 +1171,7 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
             _isLastDay: isLastDay,
             _displayTime: MULTIDAY_DISPLAY_START,
             _displayEndTime: isLastDay
-              ? a.endTime || MULTIDAY_DISPLAY_END
+              ? multidayEnd(a.endTime)
               : MULTIDAY_DISPLAY_END,
           });
         }
@@ -1473,15 +1495,17 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
           ? visualDay + 1
           : visualDay;
       }
+      // Un événement de plusieurs jours commencé une semaine plus tôt est stocké
+      // là-bas : sans cela la modification visait la semaine affichée, où il n'existe
+      // pas — elle ne faisait rien, ou le dupliquait en changeant de jour.
+      const writeTo = activity._fromPastWeekSetter ?? setWeekData;
       if (targetWeekShift !== 0) {
         // Autre semaine : l'événement quitte celle-ci et va dans la semaine visée,
         // dont la clé de stockage est différente.
         const targetDate = new Date(days[newStoredDay]);
         targetDate.setDate(targetDate.getDate() + targetWeekShift * 7);
         const moved = stripComputed({ ...activity, ...fields });
-        // Un événement venu d'une semaine antérieure est stocké là-bas, pas ici
-        const removeFrom = activity._fromPastWeekSetter ?? setWeekData;
-        removeFrom((prev) => {
+        writeTo((prev) => {
           const next = [...prev];
           next[oldStoredDay] = (next[oldStoredDay] || []).filter(
             (a) => a.id !== activity.id,
@@ -1501,7 +1525,7 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
           weekOffset: weekOffset + targetWeekShift,
         });
       } else {
-        setWeekData((prev) => {
+        writeTo((prev) => {
           const next = [...prev];
           if (newStoredDay !== oldStoredDay) {
             next[oldStoredDay] = next[oldStoredDay].filter(
@@ -1601,7 +1625,15 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
   // Precompute layouts for all days (used in both header and body)
   const dayLayouts = days.map((_, i) => {
     const timedAll = getActivitiesForDay(i).filter((a) => a.time || a.allDay);
-    return computeLayout(timedAll);
+    // Bandeaux d'abord : rendus avant, donc peints sous les activités du jour
+    const spans = timedAll.filter(isSpanBlock).map((a, k) => ({
+      ...a,
+      _span: true,
+      _ribbon: k,
+      _colIndex: 0,
+      _totalCols: 1,
+    }));
+    return [...spans, ...computeLayout(timedAll.filter((a) => !isSpanBlock(a)))];
   });
 
   // ── Échelle du temps ───────────────────────────────────────────
@@ -1611,7 +1643,7 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
   // Sur mobile, seul le jour affiché compte.
   const isNarrowScreen = window.matchMedia?.("(max-width: 640px)").matches ?? false;
   const weightedEvents = (isNarrowScreen ? dayLayouts[mobileDay] ?? [] : dayLayouts.flat())
-    .filter((a) => a.time && !a.allDay);
+    .filter((a) => a.time && !a.allDay && !a._span);
   const hourWeights = HOURS.map(() => 1);
   weightedEvents.forEach((a) => {
     const start = clampToWindow(timeToCalMin(a.time));
@@ -2866,15 +2898,24 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
             );
             const isGhostCol = isDragging && preview?.targetDayIndex === i;
 
+            // Place réservée aux liserés des bandeaux de la journée
+            const inset =
+              timedWithLayout.filter((a) => a._span).length * SPAN_RIBBON_PX;
             const overlapStyle = (a) => {
-              if (a._totalCols <= 1) return {};
+              if (a._span)
+                return {
+                  left: `${a._ribbon * SPAN_RIBBON_PX}px`,
+                  right: "3px",
+                  width: "auto",
+                  zIndex: 0,
+                };
               // Colonnes jointives : chaque evenement garde sa part, sans recouvrement
-              const widthPct = 100 / a._totalCols;
+              const cols = Math.max(1, a._totalCols);
               return {
-                left: `calc(${a._colIndex * widthPct}% + 2px)`,
-                width: `calc(${widthPct}% - 4px)`,
+                left: `calc(${inset}px + (100% - ${inset}px) * ${(a._colIndex ?? 0) / cols} + 2px)`,
+                width: `calc((100% - ${inset}px) / ${cols} - 4px)`,
                 right: "auto",
-                zIndex: a._colIndex + 1,
+                zIndex: (a._colIndex ?? 0) + 1,
               };
             };
 
@@ -2967,7 +3008,7 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
                           ? `${activity.id}_cont_${i}`
                           : activity.id
                       }
-                      className={`cal-activity-block${isCompact ? " block-compact" : ""}${beingDragged ? " is-dragging" : ""}${done ? " is-done" : ""}${missed ? " is-missed" : ""}${multidayClass}${isDimmed(activity) ? " type-dimmed" : ""}`}
+                      className={`cal-activity-block${isCompact ? " block-compact" : ""}${beingDragged ? " is-dragging" : ""}${done ? " is-done" : ""}${missed ? " is-missed" : ""}${multidayClass}${activity._span ? " block-span" : ""}${isDimmed(activity) ? " type-dimmed" : ""}`}
                       style={{
                         top: toTopPct(displayTime),
                         height: toHeightPct(displayTime, displayEndTime),
@@ -3614,7 +3655,7 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
           ).filter((a) => a.time && a.id !== editingActivity.activity.id)}
           onEdit={handleEdit}
           minWeekShift={minWeekOffset - weekOffset}
-          canMoveWeek={!editingActivity.activity._fromPastWeekSetter}
+          canMoveDate={!editingActivity.activity._fromPastWeekSetter}
           quests={linkableQuests}
           onDelete={() => {
             const act = editingActivity.activity;
