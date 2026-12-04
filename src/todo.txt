@@ -14,7 +14,11 @@ Planning :
 - [x] Changer le jour d'un objectif en un clic (rangée L M M J V S D, remplace les flèches ← →)
 - Objectifs non faits des semaines passées : les lister dans la semaine en cours (aujourd'hui il faut aller sur la semaine pour les voir)
 - « Reporter » ne cherche un créneau que dans la semaine affichée, pourrait proposer la suivante
-- Modifier un événement de plusieurs jours commencé une semaine plus tôt agit sur la semaine affichée (bug antérieur) : le changement de semaine y est désactivé en attendant
+- [x] Modifier un événement de plusieurs jours commencé une semaine plus tôt (l'écriture vise désormais sa semaine de stockage ; la date ne s'y change pas, il faut aller sur sa semaine de départ)
+- [x] Fin au-delà de minuit sur le dernier jour : le bloc remplissait tout le jour
+- [x] Durée ramenée à 1 jour ou « toute la journée » décochée : la valeur ne partait pas
+- [x] Poser une activité pendant un événement de plusieurs jours (le bandeau passe en fond, pleine largeur pour l'activité)
+- Bandeau multi-jours entièrement recouvert par des activités : seul son liseré de gauche reste cliquable, prévoir une autre prise si ça gêne
 
 Repas :
 - [x] (Téléphone) Affichages des repas jour par jour
@@ -61,3 +65,28 @@ Maths :
 - Exercices générés par IA (Gemini), seulement si les corrigés sont fiables
 - Bouton retour du téléphone dans l’onglet (l’appli n’a pas de routeur)
 - Rendu : une virgule collée après une formule passe parfois seule à la ligne
+
+
+Aujourd’hui :
+- Glisser-déposer (poignée ⋮⋮) et places par catégorie (Bien 3, Décalable 2) : tester au doigt sur l’iPhone ; le tri n’existe pas encore dans « Préparer ma journée » ni pour la liste repliée de l’autre domaine
+- Changer une tâche de domaine (taff ↔ perso) ne vérifie pas les places
+- Remplacer les objectifs du jour par la todo (choix d’Ugo) : on peut déjà y ajouter un objectif à la main (section « Objectifs de la Semaine ») et le cocher avec ses liens ; reste à pouvoir relier une tâche à une quête, à afficher les tâches dans la Semaine, puis à migrer les objectifs et retirer l’ancien bloc
+- Objectifs dans la todo : pas encore de « Demain » ni de boss pour eux (passer par la Semaine)
+- Récap de la semaine des bilans (boss vaincus, taux moyen, tâches reportées en boucle)
+- Étapes sans limite de profondeur, renommage, glisser-déposer entre voisines, récurrentes qui gardent leurs étapes : tester le glisser au doigt sur l’iPhone ; on ne peut pas encore déplacer une étape sous un autre parent
+- Mode « journée difficile » : n’afficher que les « absolument » (idée gardée par Ugo pour plus tard)
+- Notifications : À FAIRE PAR UGO pour les activer (le code est déployé depuis le 3 déc.)
+  1. cron-job.org : compte gratuit → Create cronjob → URL https://planner-app-eta-six.vercel.app/api/notify, toutes les 5 minutes, méthode GET ; onglet Advanced → Headers : clé « Authorization », valeur « Bearer » + espace + le CRON_SECRET (Vercel → projet planner-app → Settings → Environment Variables, ou demander à Claude de le ressortir). Le premier appel doit répondre 200.
+  2. iPhone : Safari → Partager → « Sur l’écran d’accueil » (supprimer l’ancienne icône si besoin) → ouvrir depuis l’icône → Aujourd’hui → roue crantée → « Recevoir ces rappels sur ce téléphone » → accepter → « Envoyer un essai ».
+  3. Ensuite vérifier : rappel du matin, du soir et 15 min avant un événement
+- Rappels d’événements : ceux entre minuit et 2 h sont ignorés (comme la lecture du planning), et pas de réglage par événement
+
+Pacte :
+- Tester sur l’iPhone : signature au doigt, rituel du soir, vague (l’écran doit rester allumé), mode soirée
+- Notifications du Pacte (« Scelle ta journée » à 21 h, plan le matin d’une soirée à risque) : vérifier après le déploiement, une fois le téléphone abonné depuis les réglages d’Aujourd’hui
+- Natation sortie de la barre du bas sur téléphone pour laisser la place au Pacte : à revoir si ça gêne
+- Sport coché tout seul seulement pour aujourd’hui et hier (au-delà, corriger depuis la tapisserie)
+- Soirées à risque repérées seulement le jour même dans l’appli (le compteur « soirées tenues » ne voit pas celles des jours où l’appli n’a pas été ouverte)
+- Relier un pilier à une quête (ex. Bouger compte la quête du jour) et montrer le sceau du jour dans Aujourd’hui
+- Bilan du dimanche du Pacte : journées d’or de la semaine, vagues surfées, pilier-clé
+- npm run check:pacte avant de livrer une modification des règles
