@@ -208,28 +208,100 @@ export const pruneTasks = (tasks, todayKey) => {
 };
 
 // ── Étapes d'une tâche ───────────────────────────────────────────
-export const stepsOf = (t) => (Array.isArray(t.steps) ? t.steps : []);
+// Une tâche se découpe en étapes, une étape en sous-étapes, et ainsi de suite sans
+// limite. Une étape qui a des sous-étapes est faite quand elles le sont toutes.
+export const stepsOf = (t) => (Array.isArray(t?.steps) ? t.steps : []);
 export const makeStep = (text) => ({ id: `step_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, text, done: false });
 
-// Cocher une étape ; la dernière cochée termine la tâche, en décocher une la rouvre
-export const toggleStep = (task, stepId) => {
-  const steps = stepsOf(task).map((st) => (st.id === stepId ? { ...st, done: !st.done } : st));
-  const allDone = steps.length > 0 && steps.every((st) => st.done);
+const setAllDone = (st, done) => ({ ...st, done, steps: stepsOf(st).map((c) => setAllDone(c, done)) });
+
+// Recalcule l'état des étapes parentes à partir de leurs sous-étapes
+const settle = (steps) =>
+  steps.map((st) => {
+    const kids = stepsOf(st);
+    if (!kids.length) return st.steps ? { ...st, steps: undefined } : st;
+    const settled = settle(kids);
+    return { ...st, steps: settled, done: settled.every((c) => c.done) };
+  });
+
+const mapStep = (steps, id, fn) =>
+  steps.flatMap((st) => {
+    if (st.id === id) return fn(st);
+    const kids = stepsOf(st);
+    return kids.length ? [{ ...st, steps: mapStep(kids, id, fn) }] : [st];
+  });
+
+// Étapes du bas de l'arbre : ce sont elles qu'on compte
+export const leafSteps = (steps) => steps.flatMap((st) => (stepsOf(st).length ? leafSteps(stepsOf(st)) : [st]));
+export const stepProgress = (task) => {
+  const leaves = leafSteps(stepsOf(task));
+  return { done: leaves.filter((st) => st.done).length, total: leaves.length };
+};
+
+const withSteps = (task, steps) => {
+  const settled = settle(steps);
+  const allDone = settled.length > 0 && settled.every((st) => st.done);
   return {
     ...task,
-    steps,
+    steps: settled,
     done: allDone,
     doneAt: allDone ? task.doneAt ?? new Date().toISOString() : null,
   };
 };
 
+// Cocher une étape (et toutes ses sous-étapes) ; la dernière cochée termine la tâche,
+// en décocher une la rouvre
+export const toggleStep = (task, stepId) =>
+  withSteps(task, mapStep(stepsOf(task), stepId, (st) => [setAllDone(st, !st.done)]));
+
+// Ajouter une étape à la tâche (parentId vide) ou une sous-étape sous une étape
+export const addStep = (task, text, parentId = null) =>
+  withSteps(
+    task,
+    parentId
+      ? mapStep(stepsOf(task), parentId, (st) => [{ ...st, steps: [...stepsOf(st), makeStep(text)] }])
+      : [...stepsOf(task), makeStep(text)],
+  );
+
+export const removeStep = (task, stepId) => {
+  const steps = mapStep(stepsOf(task), stepId, () => []);
+  // Plus d'étapes : la tâche garde son état, sinon elle suit ses étapes
+  return steps.length ? withSteps(task, steps) : { ...task, steps: [] };
+};
+
+// Renommer une étape (texte vide : on ne change rien)
+export const renameStep = (task, stepId, text) =>
+  text.trim() ? { ...task, steps: mapStep(stepsOf(task), stepId, (st) => [{ ...st, text: text.trim() }]) } : task;
+
+// Déplacer une étape parmi ses sœurs (même parent), à la place `toIndex`
+const moveIn = (steps, stepId, toIndex) => {
+  const from = steps.findIndex((st) => st.id === stepId);
+  if (from >= 0) {
+    const next = steps.filter((st) => st.id !== stepId);
+    next.splice(Math.max(0, Math.min(toIndex, next.length)), 0, steps[from]);
+    return next;
+  }
+  return steps.map((st) => (stepsOf(st).length ? { ...st, steps: moveIn(stepsOf(st), stepId, toIndex) } : st));
+};
+export const moveStep = (task, stepId, toIndex) => ({ ...task, steps: moveIn(stepsOf(task), stepId, toIndex) });
+
+// Modèle des étapes d'une tâche récurrente : même découpage, rien de coché
+export const stepsTemplate = (steps = []) =>
+  steps.map((st) => ({
+    id: st.id,
+    text: st.text,
+    done: false,
+    ...(stepsOf(st).length ? { steps: stepsTemplate(stepsOf(st)) } : {}),
+  }));
+
 // ── Tâches récurrentes ───────────────────────────────────────────
-export const makeRecurring = ({ text, area, priority, days }) => ({
+export const makeRecurring = ({ text, area, priority, days, steps = [] }) => ({
   id: `rec_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
   text,
   area: area === 'taff' ? 'taff' : 'perso',
   priority: priority ?? DEFAULT_PRIORITY,
   days: [...days].sort(),
+  steps: stepsTemplate(steps),
 });
 
 // Raccourcis de récurrence : chaque jour, en semaine (lundi à vendredi), ou une fois
@@ -261,6 +333,8 @@ export function ensureRecurring(state, key) {
     ...makeTask({ text: r.text, area: r.area, date: key, priority: r.priority }),
     id: `task_${r.id}_${key}`,
     recurringId: r.id,
+    // Elle revient avec ses étapes, toutes à refaire
+    ...(stepsOf(r).length ? { steps: stepsTemplate(stepsOf(r)) } : {}),
   }));
   // On ne garde la trace que des jours récents
   const gen = Object.fromEntries(

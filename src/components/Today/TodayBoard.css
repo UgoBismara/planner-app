@@ -1028,16 +1028,42 @@
 }
 
 .td-steps li {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
   font-size: 0.82rem;
   color: var(--text-secondary);
 }
 
-.td-steps li.done span {
+.td-step-line {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.td-steps li.done > .td-step-line > span {
   color: var(--text-tertiary);
   text-decoration: line-through;
+}
+
+/* Sous-étapes : décalées sous leur étape, avec un filet pour les relier */
+.td-steps.sub,
+.td-steps .td-steps.sub {
+  margin: 0.3rem 0 0 0.45rem;
+  padding: 0 0 0 0.85rem;
+  border-left: 1.5px solid var(--border);
+  font-size: 0.78rem;
+}
+
+/* Au-delà du 3e niveau, décalage resserré pour garder de la place au texte */
+.td-steps.sub .td-steps.sub .td-steps.sub {
+  margin-left: 0.2rem;
+  padding-left: 0.55rem;
+}
+
+.td-step-count {
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .td-step-check {
@@ -1077,6 +1103,83 @@
 
 .td-step-add {
   display: flex;
+}
+
+.td-step-edit-row > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.td-step-siblings {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.td-step-edit.dragging > .td-step-edit-row {
+  border-radius: 8px;
+  background: var(--bg-hover);
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+
+.td-step-grip {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 26px;
+  margin-left: -4px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-tertiary);
+  cursor: grab;
+  touch-action: none;
+}
+
+.td-step-name {
+  flex: 1;
+  min-width: 0;
+  padding: 0.2rem 0.35rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.82rem;
+}
+
+.td-step-name:focus {
+  outline: none;
+  border-color: var(--accent);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.td-step-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.td-step-edit.sub,
+.td-step-add.sub {
+  margin-left: 0.45rem;
+  padding-left: 0.85rem;
+  border-left: 1.5px solid var(--border);
+}
+
+.td-step-edit.sub .td-step-edit.sub .td-step-edit.sub,
+.td-step-edit.sub .td-step-edit.sub .td-step-add.sub {
+  margin-left: 0.2rem;
+  padding-left: 0.55rem;
+}
+
+/* Texte long dans un niveau profond : il passe à la ligne au lieu de déborder */
+.td-step-line > span:not(.td-step-count),
+.td-step-edit-row > span {
+  overflow-wrap: anywhere;
 }
 
 /* ── Tâche qui traîne ── */

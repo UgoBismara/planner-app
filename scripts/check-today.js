@@ -19,6 +19,11 @@ import {
   pruneTasks,
   toggleStep,
   makeStep,
+  addStep,
+  removeStep,
+  renameStep,
+  moveStep,
+  stepProgress,
   makeRecurring,
   ensureRecurring,
   normalizeState,
@@ -103,6 +108,65 @@ task = toggleStep(task, s2.id);
 eq('dernière étape termine la tâche', task.done, true);
 task = toggleStep(task, s2.id);
 eq('décocher rouvre', task.done, false);
+
+// ── Sous-étapes ──
+let nest = { ...makeTask({ text: 'Déménager', date: day }), steps: [] };
+nest = addStep(nest, 'Cartons');
+nest = addStep(nest, 'Banque');
+const cartons = nest.steps[0].id;
+nest = addStep(nest, 'Cuisine', cartons);
+nest = addStep(nest, 'Salon', cartons);
+eq('progression sur les sous-étapes', stepProgress(nest), { done: 0, total: 3 });
+nest = toggleStep(nest, nest.steps[0].steps[0].id);
+eq('une sous-étape ne coche pas le parent', [nest.steps[0].done, stepProgress(nest).done], [false, 1]);
+nest = toggleStep(nest, nest.steps[0].steps[1].id);
+eq('dernière sous-étape coche le parent', [nest.steps[0].done, nest.done], [true, false]);
+nest = toggleStep(nest, cartons);
+eq('décocher le parent décoche les enfants', nest.steps[0].steps.map((x) => x.done), [false, false]);
+nest = toggleStep(nest, cartons);
+nest = toggleStep(nest, nest.steps[1].id);
+eq('tout coché termine la tâche', nest.done, true);
+nest = addStep(nest, 'Garage', cartons);
+eq('nouvelle sous-étape rouvre parent et tâche', [nest.steps[0].done, nest.done], [false, false]);
+nest = removeStep(nest, nest.steps[0].steps[2].id);
+eq('retirer la sous-étape restante referme', nest.done, true);
+nest = removeStep(nest, nest.steps[0].steps[0].id);
+nest = removeStep(nest, nest.steps[0].steps[0].id);
+eq('parent sans enfants redevient une étape simple', [nest.steps[0].steps, stepProgress(nest).total], [undefined, 2]);
+
+// ── Sans limite de profondeur ──
+let deep = { ...makeTask({ text: 'Projet', date: day }), steps: [] };
+deep = addStep(deep, 'N1');
+let parent = deep.steps[0].id;
+for (let lvl = 2; lvl <= 6; lvl++) {
+  deep = addStep(deep, `N${lvl}`, parent);
+  let cur = deep.steps[0];
+  while (cur.steps?.length) cur = cur.steps[0];
+  parent = cur.id;
+}
+eq('6 niveaux, une seule feuille', stepProgress(deep), { done: 0, total: 1 });
+deep = toggleStep(deep, parent);
+eq('cocher la feuille la plus profonde remonte jusqu’à la tâche', [deep.steps[0].done, deep.done], [true, true]);
+
+// ── Renommer, réordonner ──
+let ord = { ...makeTask({ text: 'Ordre', date: day }), steps: [] };
+['A', 'B', 'C'].forEach((x) => { ord = addStep(ord, x); });
+ord = addStep(ord, 'B1', ord.steps[1].id);
+ord = addStep(ord, 'B2', ord.steps[1].id);
+ord = moveStep(ord, ord.steps[2].id, 0);
+eq('C remonte en tête', ord.steps.map((x) => x.text), ['C', 'A', 'B']);
+ord = moveStep(ord, ord.steps[2].steps[1].id, 0);
+eq('sous-étape réordonnée dans son parent', ord.steps[2].steps.map((x) => x.text), ['B2', 'B1']);
+ord = renameStep(ord, ord.steps[2].steps[0].id, '  B deux ');
+eq('renommer une sous-étape', ord.steps[2].steps[0].text, 'B deux');
+eq('nom vide ignoré', renameStep(ord, ord.steps[0].id, '  ').steps[0].text, 'C');
+
+// ── Récurrente avec étapes ──
+const recSt = { ...makeRecurring({ text: 'Ménage', area: 'perso', days: [3], steps: [{ id: 'm1', text: 'Cuisine', done: true, steps: [{ id: 'm2', text: 'Four', done: true }] }] }), id: 'rS' };
+eq('modèle sans rien de coché', recSt.steps[0].steps[0].done, false);
+let stS = ensureRecurring(normalizeState({ recurring: [recSt] }), '2026-12-03'); // jeudi
+const occ = stS.tasks.find((x) => x.recurringId === 'rS');
+eq('la récurrente revient avec ses étapes', [occ.steps[0].text, occ.steps[0].steps[0].text, occ.done], ['Cuisine', 'Four', false]);
 
 // ── Récurrentes ──
 const rec = { ...makeRecurring({ text: 'Mails', area: 'taff', days: [2] }), id: 'r1' };

@@ -55,7 +55,12 @@ import {
   linkChanges,
   isStale,
   stepsOf,
-  makeStep,
+  addStep,
+  removeStep,
+  renameStep,
+  moveStep,
+  stepsTemplate,
+  stepProgress,
   toggleStep,
   makeRecurring,
   ensureRecurring,
@@ -357,12 +362,24 @@ export default function TodayBoard() {
   // Étapes
   const onToggleStep = (taskId, stepId) =>
     setTasks((list) => list.map((t) => (t.id === taskId ? toggleStep(t, stepId) : t)));
-  const onAddStep = (taskId, text) =>
-    setTasks((list) =>
-      list.map((t) => (t.id === taskId ? { ...t, steps: [...stepsOf(t), makeStep(text)], done: false, doneAt: null } : t)),
-    );
-  const onRemoveStep = (taskId, stepId) =>
-    setTasks((list) => list.map((t) => (t.id === taskId ? { ...t, steps: stepsOf(t).filter((st) => st.id !== stepId) } : t)));
+  // Changer le découpage d'une tâche récurrente change aussi celui de ses prochaines fois
+  const editSteps = (taskId, fn) =>
+    update((s) => {
+      const task = s.tasks.find((t) => t.id === taskId);
+      if (!task) return s;
+      const next = fn(task);
+      return {
+        ...s,
+        tasks: s.tasks.map((t) => (t.id === taskId ? next : t)),
+        recurring: task.recurringId
+          ? s.recurring.map((r) => (r.id === task.recurringId ? { ...r, steps: stepsTemplate(next.steps) } : r))
+          : s.recurring,
+      };
+    });
+  const onAddStep = (taskId, text, parentId = null) => editSteps(taskId, (t) => addStep(t, text, parentId));
+  const onRemoveStep = (taskId, stepId) => editSteps(taskId, (t) => removeStep(t, stepId));
+  const onRenameStep = (taskId, stepId, text) => editSteps(taskId, (t) => renameStep(t, stepId, text));
+  const onMoveStep = (taskId, stepId, toIndex) => editSteps(taskId, (t) => moveStep(t, stepId, toIndex));
 
   // Tâche qui traîne : on la garde (compteur remis à zéro), on en fait une idée, ou on la lâche
   const keepTask = (id) => patchTask(id, { postponed: 0 });
@@ -390,7 +407,7 @@ export default function TodayBoard() {
         };
       }
       if (!days.length) return s;
-      const rec = makeRecurring({ text: task.text, area: task.area, priority: task.priority, days });
+      const rec = makeRecurring({ text: task.text, area: task.area, priority: task.priority, days, steps: task.steps });
       const gen = task.date ? { [task.date]: [...(s.recurringGen[task.date] ?? []), rec.id] } : {};
       return {
         ...s,
@@ -465,6 +482,8 @@ export default function TodayBoard() {
     onToggleStep,
     onAddStep,
     onRemoveStep,
+    onRenameStep,
+    onMoveStep,
     onKeep: keepTask,
     onIdea: taskToIdea,
     onRepeat: setRepeat,
@@ -1196,6 +1215,160 @@ function Segmented({ value, onChange, options }) {
 }
 
 // ── Ligne de tâche ───────────────────────────────────────────────
+// Étapes d'une tâche dans la liste. Les sous-étapes d'une étape faite se replient.
+function StepList({ steps, onToggle, depth = 0 }) {
+  return (
+    <ul className={`td-steps${depth ? ' sub' : ''}`}>
+      {steps.map((st) => {
+        const kids = stepsOf(st);
+        const p = kids.length ? stepProgress(st) : null;
+        return (
+          <li key={st.id} className={st.done ? 'done' : ''}>
+            <div className="td-step-line">
+              <button
+                className={`td-step-check${st.done ? ' on' : ''}`}
+                onClick={() => onToggle(st.id)}
+                aria-label={st.done ? `Décocher ${st.text}` : `Cocher ${st.text}`}
+              >
+                {st.done && <Check size={10} strokeWidth={3} />}
+              </button>
+              <span>{st.text}</span>
+              {p && <span className="td-step-count">{p.done}/{p.total}</span>}
+            </div>
+            {kids.length > 0 && !st.done && <StepList steps={kids} onToggle={onToggle} depth={depth + 1} />}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+// Édition des étapes : texte modifiable sur place, ⋮⋮ pour changer l'ordre parmi ses
+// voisines, + pour découper en sous-étapes (sans limite), ✕ pour retirer
+function StepEditor({ steps, onAdd, onRemove, onRename, onMove, depth = 0 }) {
+  const [adding, setAdding] = useState(null);
+  const [text, setText] = useState('');
+  const [drag, setDrag] = useState(null); // { id, order: [ids] } pendant un glisser
+  const boxRef = useRef(null);
+  const dragRef = useRef(null);
+  dragRef.current = drag;
+
+  useEffect(() => {
+    if (!drag) return undefined;
+    const onMoveEv = (e) => {
+      const d = dragRef.current;
+      const rows = [...(boxRef.current?.children ?? [])].filter((el) => el.dataset.stepId);
+      const others = rows.filter((el) => el.dataset.stepId !== d.id);
+      let index = others.findIndex((el) => {
+        const r = el.getBoundingClientRect();
+        return e.clientY < r.top + r.height / 2;
+      });
+      if (index < 0) index = others.length;
+      const order = others.map((el) => el.dataset.stepId);
+      order.splice(index, 0, d.id);
+      if (order.join() !== d.order.join()) setDrag({ ...d, order });
+    };
+    const onUp = () => {
+      const d = dragRef.current;
+      const to = d.order.indexOf(d.id);
+      if (to !== steps.findIndex((st) => st.id === d.id)) onMove(d.id, to);
+      setDrag(null);
+    };
+    window.addEventListener('pointermove', onMoveEv);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMoveEv);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    // Écouteurs posés une fois par glisser
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drag?.id]);
+
+  const shown = drag ? drag.order.map((id) => steps.find((st) => st.id === id)).filter(Boolean) : steps;
+  return (
+    <div className="td-step-siblings" ref={boxRef}>
+      {shown.map((st) => (
+        <div
+          key={st.id}
+          data-step-id={st.id}
+          className={`td-step-edit${depth ? ' sub' : ''}${drag?.id === st.id ? ' dragging' : ''}`}
+        >
+          <div className="td-step-edit-row">
+            {steps.length > 1 && (
+              <button
+                className="td-step-grip"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  setDrag({ id: st.id, order: steps.map((x) => x.id) });
+                }}
+                aria-label={`Déplacer ${st.text}`}
+                title="Glisser pour changer l'ordre"
+              >
+                <GripVertical size={14} />
+              </button>
+            )}
+            <input
+              key={st.text}
+              className="td-step-name"
+              defaultValue={st.text}
+              onBlur={(e) => e.target.value.trim() !== st.text && onRename(st.id, e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+              aria-label={`Renommer ${st.text}`}
+            />
+            <button
+              className="td-small-btn ghost"
+              onClick={() => {
+                setAdding(adding === st.id ? null : st.id);
+                setText('');
+              }}
+              aria-label={`Ajouter une sous-étape à ${st.text}`}
+              title="Ajouter une sous-étape"
+            >
+              <Plus size={12} />
+            </button>
+            <button className="td-small-btn ghost" onClick={() => onRemove(st.id)} aria-label={`Retirer ${st.text}`}>
+              <X size={12} />
+            </button>
+          </div>
+          {stepsOf(st).length > 0 && (
+            <StepEditor
+              steps={stepsOf(st)}
+              onAdd={onAdd}
+              onRemove={onRemove}
+              onRename={onRename}
+              onMove={onMove}
+              depth={depth + 1}
+            />
+          )}
+          {adding === st.id && (
+            <form
+              className="td-step-add sub"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!text.trim()) return;
+                onAdd(text.trim(), st.id);
+                setText('');
+              }}
+            >
+              <input
+                className="td-edit-input"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onBlur={() => !text.trim() && setAdding(null)}
+                placeholder="Sous-étape…"
+                aria-label={`Nouvelle sous-étape de ${st.text}`}
+                autoFocus
+              />
+            </form>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function TaskRow({
   task,
   inbox = false,
@@ -1210,6 +1383,8 @@ function TaskRow({
   onToggleStep,
   onAddStep,
   onRemoveStep,
+  onRenameStep,
+  onMoveStep,
   onKeep,
   onIdea,
   onRepeat,
@@ -1225,7 +1400,7 @@ function TaskRow({
 }) {
   const open = openTask === task.id;
   const steps = stepsOf(task);
-  const stepsDone = steps.filter((st) => st.done).length;
+  const progress = stepProgress(task);
   const rec = task.recurringId ? recurring.find((r) => r.id === task.recurringId) : null;
   const [repeatOpen, setRepeatOpen] = useState(false);
   const [stepText, setStepText] = useState('');
@@ -1255,8 +1430,8 @@ function TaskRow({
           {task.text}
           {rec && <Repeat size={12} className="td-rec-icon" aria-label="Revient chaque semaine" />}
           {steps.length > 0 && (
-            <span className={`td-steps-count${stepsDone === steps.length ? ' full' : ''}`}>
-              {stepsDone}/{steps.length}
+            <span className={`td-steps-count${progress.done === progress.total ? ' full' : ''}`}>
+              {progress.done}/{progress.total}
             </span>
           )}
         </button>
@@ -1290,16 +1465,7 @@ function TaskRow({
 
       {/* Étapes visibles tant que la tâche n'est pas faite : on avance même sans finir */}
       {steps.length > 0 && !task.done && !inbox && (
-        <ul className="td-steps">
-          {steps.map((st) => (
-            <li key={st.id} className={st.done ? 'done' : ''}>
-              <button className={`td-step-check${st.done ? ' on' : ''}`} onClick={() => onToggleStep(task.id, st.id)}>
-                {st.done && <Check size={10} strokeWidth={3} />}
-              </button>
-              <span>{st.text}</span>
-            </li>
-          ))}
-        </ul>
+        <StepList steps={steps} onToggle={(stepId) => onToggleStep(task.id, stepId)} />
       )}
 
       {isStale(task) && !inbox && (
@@ -1358,14 +1524,13 @@ function TaskRow({
           ) : (
           <>
           <div className="td-steps-edit">
-            {steps.map((st) => (
-              <div key={st.id} className="td-step-edit-row">
-                <span>{st.text}</span>
-                <button className="td-small-btn ghost" onClick={() => onRemoveStep(task.id, st.id)} aria-label="Retirer l'étape">
-                  <X size={12} />
-                </button>
-              </div>
-            ))}
+            <StepEditor
+              steps={steps}
+              onAdd={(text, parentId) => onAddStep(task.id, text, parentId)}
+              onRemove={(stepId) => onRemoveStep(task.id, stepId)}
+              onRename={(stepId, text) => onRenameStep(task.id, stepId, text)}
+              onMove={(stepId, toIndex) => onMoveStep(task.id, stepId, toIndex)}
+            />
             <form
               className="td-step-add"
               onSubmit={(e) => {
