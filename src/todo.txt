@@ -83,11 +83,11 @@ Aujourd’hui :
 - Rappels d’événements : ceux entre minuit et 2 h sont ignorés (comme la lecture du planning), et pas de réglage par événement
 
 Pacte :
-- Tester sur l’iPhone : signature au doigt, rituel du soir, mode soirée
-- Notification du Pacte (« Scelle ta journée » à 21 h) : vérifier après le déploiement, une fois le téléphone abonné depuis les réglages d’Aujourd’hui
-- Dans Modifier, retirer le plan « J’ai envie d’un verre en rentrant → … surfe la vague » s’il est encore dans le pacte signé (plus de vague ni d’alerte soirée pour l’alcool)
+- Tester sur l’iPhone : signature au doigt, rituel du soir, vague (l’écran doit rester allumé), mode soirée
+- Notifications du Pacte (« Scelle ta journée » à 21 h, plan le matin d’une soirée à risque) : vérifier après le déploiement, une fois le téléphone abonné depuis les réglages d’Aujourd’hui
 - Natation sortie de la barre du bas sur téléphone pour laisser la place au Pacte : à revoir si ça gêne
 - Sport coché tout seul seulement pour aujourd’hui et hier (au-delà, corriger depuis la tapisserie)
+- Soirées à risque repérées seulement le jour même dans l’appli (le compteur « soirées tenues » ne voit pas celles des jours où l’appli n’a pas été ouverte)
 - Relier un pilier à une quête (ex. Bouger compte la quête du jour) et montrer le sceau du jour dans Aujourd’hui
-- Bilan du dimanche du Pacte : journées d’or de la semaine, jours sans rater deux fois, pilier-clé
+- Bilan du dimanche du Pacte : journées d’or de la semaine, vagues surfées, pilier-clé
 - npm run check:pacte avant de livrer une modification des règles
