@@ -74,6 +74,7 @@ Aujourd’hui :
 - Objectifs dans la todo : pas encore de « Demain » ni de boss pour eux (passer par la Semaine)
 - Récap de la semaine des bilans (boss vaincus, taux moyen, tâches reportées en boucle)
 - Étapes sans limite de profondeur, renommage, glisser-déposer entre voisines, récurrentes qui gardent leurs étapes : tester le glisser au doigt sur l’iPhone ; on ne peut pas encore déplacer une étape sous un autre parent
+- Taff d’après la Semaine (événements de type Travail) : un jour férié ou de congé doit être retiré dans la Semaine (supprimer l’occurrence du récurrent), sinon il reste un jour de taff
 - Mode « journée difficile » : n’afficher que les « absolument » (idée gardée par Ugo pour plus tard)
 - Notifications : À FAIRE PAR UGO pour les activer (le code est déployé depuis le 3 déc.)
   1. cron-job.org : compte gratuit → Create cronjob → URL https://planner-app-eta-six.vercel.app/api/notify, toutes les 5 minutes, méthode GET ; onglet Advanced → Headers : clé « Authorization », valeur « Bearer » + espace + le CRON_SECRET (Vercel → projet planner-app → Settings → Environment Variables, ou demander à Claude de le ressortir). Le premier appel doit répondre 200.
@@ -82,11 +83,11 @@ Aujourd’hui :
 - Rappels d’événements : ceux entre minuit et 2 h sont ignorés (comme la lecture du planning), et pas de réglage par événement
 
 Pacte :
-- Tester sur l’iPhone : signature au doigt, rituel du soir, vague (l’écran doit rester allumé), mode soirée
-- Notifications du Pacte (« Scelle ta journée » à 21 h, plan le matin d’une soirée à risque) : vérifier après le déploiement, une fois le téléphone abonné depuis les réglages d’Aujourd’hui
+- Tester sur l’iPhone : signature au doigt, rituel du soir, mode soirée
+- Notification du Pacte (« Scelle ta journée » à 21 h) : vérifier après le déploiement, une fois le téléphone abonné depuis les réglages d’Aujourd’hui
+- Dans Modifier, retirer le plan « J’ai envie d’un verre en rentrant → … surfe la vague » s’il est encore dans le pacte signé (plus de vague ni d’alerte soirée pour l’alcool)
 - Natation sortie de la barre du bas sur téléphone pour laisser la place au Pacte : à revoir si ça gêne
 - Sport coché tout seul seulement pour aujourd’hui et hier (au-delà, corriger depuis la tapisserie)
-- Soirées à risque repérées seulement le jour même dans l’appli (le compteur « soirées tenues » ne voit pas celles des jours où l’appli n’a pas été ouverte)
 - Relier un pilier à une quête (ex. Bouger compte la quête du jour) et montrer le sceau du jour dans Aujourd’hui
-- Bilan du dimanche du Pacte : journées d’or de la semaine, vagues surfées, pilier-clé
+- Bilan du dimanche du Pacte : journées d’or de la semaine, jours sans rater deux fois, pilier-clé
 - npm run check:pacte avant de livrer une modification des règles

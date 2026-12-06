@@ -2,6 +2,8 @@
 // Le but : une liste vide chaque soir. Pas de notion de durée.
 // Logique pure (pas de React) pour pouvoir la vérifier avec npm run check:today.
 
+import { eventTypeId } from './eventTypes.js';
+
 export const TODAY_KEY = 'planner_today';
 
 export const AREAS = [
@@ -23,9 +25,6 @@ export const KEEP_DONE_DAYS = 60;
 
 // Les horaires de taff choisissent la liste affichée : taff pendant, perso en dehors
 export const DEFAULT_SETTINGS = {
-  workStart: '09:00',
-  workEnd: '18:00',
-  workDays: [0, 1, 2, 3, 4], // 0 = lundi
   // Heures des rappels (bouton mis en avant, et notifications du téléphone)
   morningHour: 7,
   reviewHour: 19,
@@ -106,15 +105,29 @@ export const toMin = (time) => {
   return h * 60 + (Number.isNaN(m) ? 0 : m);
 };
 
-export const isWorkDay = (date, settings) =>
-  ({ ...DEFAULT_SETTINGS, ...settings }).workDays.includes(weekdayIndex(date));
+// Le taff suit la Semaine : un jour de taff est un jour qui a au moins un événement de
+// type Travail (choisi, ou deviné d'après le titre : « Travail sur site », « TT »…).
+// Ses horaires vont du début du premier à la fin du dernier ; un événement Travail
+// « toute la journée » rend toute la journée taff. null : pas de taff ce jour-là.
+export const workWindow = (activities = []) => {
+  const work = activities.filter((a) => eventTypeId(a) === 'work');
+  if (!work.length) return null;
+  const timed = work.filter((a) => !a.allDay && toMin(a.time) !== null);
+  if (work.some((a) => a.allDay) || !timed.length) return { allDay: true, start: null, end: null };
+  const start = Math.min(...timed.map((a) => toMin(a.time)));
+  const end = Math.max(...timed.map((a) => toMin(a.endTime) ?? toMin(a.time) + 60));
+  return { allDay: false, start, end };
+};
 
-// Liste à afficher à cet instant : 'taff' pendant les horaires de taff, 'perso' sinon
-export const autoArea = (date, settings) => {
-  const s = { ...DEFAULT_SETTINGS, ...settings };
-  if (!isWorkDay(date, s)) return 'perso';
+const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+export const workHoursLabel = (win) => (!win ? '' : win.allDay ? 'toute la journée' : `${hhmm(win.start)}–${hhmm(win.end)}`);
+
+// Liste à afficher à cet instant : 'taff' pendant le taff du jour, 'perso' sinon
+export const autoArea = (date, win) => {
+  if (!win) return 'perso';
+  if (win.allDay) return 'taff';
   const now = date.getHours() * 60 + date.getMinutes();
-  return now >= toMin(s.workStart) && now < toMin(s.workEnd) ? 'taff' : 'perso';
+  return now >= win.start && now < win.end ? 'taff' : 'perso';
 };
 
 // ── Tâches ───────────────────────────────────────────────────────
@@ -324,10 +337,14 @@ export const repeatDays = (kind, key) =>
 
 // Pose les tâches récurrentes du jour qui ne l'ont pas encore été. Renvoie l'état
 // tel quel s'il n'y a rien à faire.
-export function ensureRecurring(state, key) {
+// workDay === false : jour sans taff dans la Semaine, les récurrentes taff ne sont pas
+// posées (et pas marquées : si du taff apparaît ce jour-là, elles arrivent).
+export function ensureRecurring(state, key, { workDay = true } = {}) {
   const wd = weekdayIndex(parseDateKey(key));
   const done = state.recurringGen[key] ?? [];
-  const due = state.recurring.filter((r) => r.days.includes(wd) && !done.includes(r.id));
+  const due = state.recurring.filter(
+    (r) => r.days.includes(wd) && !done.includes(r.id) && (workDay || r.area !== 'taff'),
+  );
   if (!due.length) return state;
   const created = due.map((r) => ({
     ...makeTask({ text: r.text, area: r.area, date: key, priority: r.priority }),

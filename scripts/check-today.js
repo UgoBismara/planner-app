@@ -14,6 +14,8 @@ import {
   linkChanges,
   priorityOf,
   DEFAULT_SETTINGS,
+  workWindow,
+  workHoursLabel,
   isStale,
   overdueTasks,
   pruneTasks,
@@ -36,7 +38,7 @@ import {
   repeatLabel,
 } from '../src/data/today.js';
 import { parisNow, dueNotifications, recordSent } from '../src/data/pushPlan.js';
-import { parisClock, plannerWeekKey, eventsOn, dueEventReminders } from '../src/data/eventReminders.js';
+import { parisClock, plannerWeekKey, eventsOn, dueEventReminders, dayActivities } from '../src/data/eventReminders.js';
 
 const errors = [];
 const eq = (where, got, want) => {
@@ -57,11 +59,39 @@ eq('plus tard', [p4.text, p4.when], ['Préparer la démo', 'later']);
 
 // ── Bascule taff / perso ──
 const at = (y, m, d, h, min) => new Date(y, m - 1, d, h, min);
-eq('mercredi 10 h', autoArea(at(2026, 12, 2, 10, 0), DEFAULT_SETTINGS), 'taff');
-eq('mercredi 8 h 59', autoArea(at(2026, 12, 2, 8, 59), DEFAULT_SETTINGS), 'perso');
-eq('mercredi 18 h', autoArea(at(2026, 12, 2, 18, 0), DEFAULT_SETTINGS), 'perso');
-eq('samedi 10 h', autoArea(at(2026, 12, 5, 10, 0), DEFAULT_SETTINGS), 'perso');
-eq('horaires réglés', autoArea(at(2026, 12, 2, 8, 30), { workStart: '08:00' }), 'taff');
+// Le taff suit la Semaine : ses vrais récurrents (Travail sur site lun-mar, TT mer-ven)
+const calRec = [
+  { id: 'w1', title: 'Travail sur site', time: '09:00', endTime: '12:00', days: [0, 1], startDate: '2026-03-16' },
+  { id: 'w2', title: 'Travail sur site', time: '14:00', endTime: '17:30', days: [0, 1], startDate: '2026-03-16' },
+  { id: 'w3', title: 'TT', time: '09:00', endTime: '12:30', category: 'work', days: [2, 3, 4], startDate: '2026-03-16' },
+  { id: 'w4', title: 'TT', time: '14:00', endTime: '17:30', category: 'work', days: [2, 3, 4], startDate: '2026-03-16' },
+  { id: 'sp', title: '🏊 Natation', time: '12:00', endTime: '13:00', days: [1, 4] },
+];
+const winOn = (date, extra = {}) =>
+  workWindow(dayActivities(date, weekPlannerDayKey(date), { weekData: [], recurring: calRec, ...extra }));
+const lun = at(2026, 12, 7, 12, 0);
+eq('lundi : taff deviné du titre, 9 h–17 h 30', workHoursLabel(winOn(lun)), '09:00–17:30');
+eq('mercredi : TT', workHoursLabel(winOn(at(2026, 12, 2, 12, 0))), '09:00–17:30');
+eq('samedi : pas de taff', winOn(at(2026, 12, 5, 12, 0)), null);
+const wk = plannerWeekKey(lun);
+eq('lundi férié (exceptions) : pas de taff', winOn(lun, { exceptions: [`w1|${wk}|0`, `w2|${wk}|0`] }), null);
+const satWeek = Array.from({ length: 7 }, () => []);
+satWeek[5] = [{ id: 'e1', title: 'Salon pro', allDay: true, category: 'work' }];
+eq('samedi avec un événement Travail toute la journée', winOn(at(2026, 12, 5, 12, 0), { weekData: satWeek }), { allDay: true, start: null, end: null });
+eq('type « sans type » ignoré', workWindow([{ title: 'Travail perso', category: 'none', time: '10:00' }]), null);
+const win = winOn(lun);
+eq('lundi 10 h', autoArea(at(2026, 12, 7, 10, 0), win), 'taff');
+eq('lundi 8 h 59', autoArea(at(2026, 12, 7, 8, 59), win), 'perso');
+eq('lundi 17 h 30', autoArea(at(2026, 12, 7, 17, 30), win), 'perso');
+eq('jour sans taff', autoArea(at(2026, 12, 5, 10, 0), null), 'perso');
+eq('taff toute la journée', autoArea(at(2026, 12, 5, 22, 0), { allDay: true }), 'taff');
+
+// Récurrentes taff seulement les jours de taff
+const recT = { ...makeRecurring({ text: 'Mails', area: 'taff', days: [0, 1, 2, 3, 4, 5, 6] }), id: 'rt' };
+const recP = { ...makeRecurring({ text: 'Plantes', area: 'perso', days: [0, 1, 2, 3, 4, 5, 6] }), id: 'rp' };
+const offDay = ensureRecurring(normalizeState({ recurring: [recT, recP] }), '2026-12-05', { workDay: false });
+eq('jour sans taff : seulement la perso', offDay.tasks.map((x) => x.text), ['Plantes']);
+eq('la taff arrive si du taff apparaît', ensureRecurring(offDay, '2026-12-05', { workDay: true }).tasks.map((x) => x.text), ['Plantes', 'Mails']);
 
 // ── Catégories ──
 eq('catégorie par défaut', priorityOf({}), 'should');

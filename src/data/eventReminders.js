@@ -97,6 +97,40 @@ export function eventsOn(date, isoDay, { weekData, recurring = [], exceptions = 
   return out.sort((a, b) => a.start - b.start);
 }
 
+// Tous les événements d'un jour (Semaine + récurrents, « toute la journée » compris),
+// avec leur type et leur coche ✓. Sert au Pacte (sport) et à Aujourd'hui (taff).
+// isoDay : la clé de jour de la Semaine (minuit local écrit en ISO).
+export function dayActivities(date, isoDay, { weekData, recurring = [], exceptions = [], overrides = {}, recurringDone = [] } = {}) {
+  const list = (v) => (Array.isArray(v) ? v : []);
+  const dict = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+  const dayIndex = weekdayIndex(date);
+  const weekKey = plannerWeekKey(date);
+  const out = [];
+  const entry = (id, a, done) => ({
+    id: String(id),
+    title: a.title ?? '',
+    time: a.time || '',
+    endTime: a.endTime || '',
+    category: a.category,
+    allDay: Boolean(a.allDay),
+    done,
+  });
+  (list(weekData)[dayIndex] ?? []).forEach((a) => {
+    if (!a || String(a.id).startsWith('default_')) return;
+    out.push(entry(a.id, a, Boolean(a.done)));
+  });
+  list(recurring)
+    .filter((r) => Array.isArray(r.days) && r.days.includes(dayIndex))
+    .filter((r) => !r.startDate || isoDay >= r.startDate)
+    .filter((r) => !r.endDate || isoDay <= r.endDate)
+    .filter((r) => !list(exceptions).includes(`${r.id}|${weekKey}|${dayIndex}`))
+    .forEach((r) => {
+      const occ = `${r.id}|${weekKey}|${dayIndex}`;
+      out.push(entry(r.id, { ...r, ...(dict(overrides)[occ] ?? {}) }, list(recurringDone).includes(occ)));
+    });
+  return out.sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
+}
+
 // Titre affiché sans emoji, comme dans la Semaine
 const EMOJI = /\p{Extended_Pictographic}️?/gu;
 const label = (title) => title.replace(EMOJI, '').replace(/\s{2,}/g, ' ').trim() || 'Événement';

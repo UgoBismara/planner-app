@@ -31,8 +31,8 @@ import {
   addDays,
   parseDateKey,
   weekPlannerDayKey,
-  toMin,
-  isWorkDay,
+  workWindow,
+  workHoursLabel,
   autoArea,
   tasksOn,
   inboxTasks,
@@ -86,6 +86,7 @@ import {
   dateKey as questDateKey,
 } from '../../data/quests';
 import { IDEAS_KEY, makeIdea } from '../../data/ideas';
+import { plannerWeekKey, dayActivities } from '../../data/eventReminders';
 import { pushSupport, currentEndpoint, subscribePush, unsubscribePush, sendTestPush } from '../../data/pushClient';
 import './TodayBoard.css';
 
@@ -129,14 +130,32 @@ export default function TodayBoard() {
 
   const goals = goalsOfDay(dailyGoals, now);
 
-  // Chaque jour : ménage des vieilles tâches et pose des tâches récurrentes du jour.
+  // Le taff vient de la Semaine (lecture seule) : jours et horaires d'après ses
+  // événements de type Travail, pour aujourd'hui et demain
+  const todayDate = parseDateKey(todayKey);
+  const tomorrowDate = parseDateKey(tomorrowKey);
+  const [weekToday] = useLocalStorage(plannerWeekKey(todayDate), []);
+  const [weekTomorrow] = useLocalStorage(plannerWeekKey(tomorrowDate), []);
+  const [calRecurring] = useLocalStorage('planner_recurring', []);
+  const [calExceptions] = useLocalStorage('planner_recurring_exceptions', []);
+  const [calOverrides] = useLocalStorage('planner_recurring_overrides', {});
+  const calendar = { recurring: calRecurring, exceptions: calExceptions, overrides: calOverrides };
+  const workToday = workWindow(dayActivities(todayDate, weekPlannerDayKey(todayDate), { ...calendar, weekData: weekToday }));
+  const workTomorrow = workWindow(
+    dayActivities(tomorrowDate, weekPlannerDayKey(tomorrowDate), { ...calendar, weekData: weekTomorrow }),
+  );
+  const workOn = (key) => (key === todayKey ? workToday : key === tomorrowKey ? workTomorrow : null);
+
+  // Chaque jour : ménage des vieilles tâches et pose des tâches récurrentes du jour
+  // (celles du taff seulement si la Semaine a du taff ce jour-là).
   // On n'écrit que s'il y a quelque chose à changer.
-  const dailyRefresh = (s) => ensureRecurring({ ...s, tasks: pruneTasks(s.tasks, todayKey) }, todayKey);
+  const dailyRefresh = (s) =>
+    ensureRecurring({ ...s, tasks: pruneTasks(s.tasks, todayKey) }, todayKey, { workDay: Boolean(workToday) });
   useEffect(() => {
     const next = dailyRefresh(state);
     if (next.tasks.length !== state.tasks.length || next.recurringGen !== state.recurringGen) update(dailyRefresh);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [todayKey, recurring.length]);
+  }, [todayKey, recurring.length, Boolean(workToday)]);
 
   // Les objectifs n'entrent dans la journée que si on les y ajoute
   const picked = goalPicks[todayKey] ?? [];
@@ -181,13 +200,16 @@ export default function TodayBoard() {
   // Liste affichée selon l'heure : le taff pendant les horaires de taff, le perso en
   // dehors. Un choix à la main vaut jusqu'à la prochaine bascule d'horaire.
   // Pour demain : le taff d'abord si c'est un jour de taff
-  const autoView = isTomorrow ? (isWorkDay(focusDate, settings) ? 'taff' : 'perso') : autoArea(now, settings);
+  // Jour sans taff dans la Semaine : pas de bascule, que le perso (une tâche taff posée
+  // ce jour-là reste visible, repliée en bas)
+  const focusWork = workOn(focusKey);
+  const workDay = Boolean(focusWork);
+  const autoView = isTomorrow ? (workDay ? 'taff' : 'perso') : autoArea(now, focusWork);
   const [manualView, setManualView] = useState(null);
-  const view = manualView?.auto === `${focusKey}:${autoView}` ? manualView.view : autoView;
+  const view = !workDay ? 'perso' : manualView?.auto === `${focusKey}:${autoView}` ? manualView.view : autoView;
   const otherView = view === 'taff' ? 'perso' : 'taff';
-  const workDay = isWorkDay(focusDate, settings);
-  const showSwitch = workDay || focusTasks.some((t) => areaOf(t) === 'taff');
-  const workHours = workDay ? `${settings.workStart}–${settings.workEnd}` : '';
+  const showSwitch = workDay;
+  const workHours = workHoursLabel(focusWork);
 
   const order = (list) => {
     const sorted = sortByRank(list);
@@ -446,7 +468,7 @@ export default function TodayBoard() {
   const [prepareKey, setPrepareKey] = useState(null);
   const openPrepare = (key) => {
     // Les tâches récurrentes du jour préparé doivent être là pour qu'on les voie
-    update((s) => ensureRecurring(s, key));
+    update((s) => ensureRecurring(s, key, { workDay: key === todayKey || key === tomorrowKey ? Boolean(workOn(key)) : true }));
     setPrepareKey(key);
   };
   // Choisir une tâche en préparant sa journée, c'est répondre à « encore utile ? » :
@@ -2223,15 +2245,6 @@ function PushSettings() {
 function SettingsPanel({ settings, recurring, onDeleteRecurring, onClose, onSave }) {
   const [s, setS] = useState(settings);
   const set = (k, v) => setS((prev) => ({ ...prev, [k]: v }));
-  const valid = toMin(s.workStart) < toMin(s.workEnd);
-
-  const timeField = (k, label) => (
-    <label className="td-field">
-      <span>{label}</span>
-      <input type="time" value={s[k] ?? ''} onChange={(e) => set(k, e.target.value)} />
-    </label>
-  );
-
   return (
     <div className="td-overlay" onClick={onClose}>
       <div className="td-panel" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Réglages">
@@ -2244,26 +2257,11 @@ function SettingsPanel({ settings, recurring, onDeleteRecurring, onClose, onSave
           </button>
         </div>
 
-        <h4 className="td-panel-sub">Horaires de taff</h4>
-        <p className="td-muted">Pendant ces heures, la liste taff s’affiche ; en dehors, la liste perso.</p>
-        <div className="td-fields">
-          {timeField('workStart', 'Début')}
-          {timeField('workEnd', 'Fin')}
-        </div>
-        <div className="td-weekdays">
-          {WEEKDAYS.map((d, i) => (
-            <button
-              key={i}
-              className={s.workDays.includes(i) ? 'on' : ''}
-              onClick={() =>
-                set('workDays', s.workDays.includes(i) ? s.workDays.filter((x) => x !== i) : [...s.workDays, i].sort())
-              }
-              aria-pressed={s.workDays.includes(i)}
-            >
-              {d}
-            </button>
-          ))}
-        </div>
+        <h4 className="td-panel-sub">Taff</h4>
+        <p className="td-muted">
+          La liste taff n’apparaît que les jours où la Semaine a un événement de type Travail
+          (« Travail sur site », « TT »…), de son début à sa fin. Les autres jours, c’est perso.
+        </p>
 
         <h4 className="td-panel-sub">Places par catégorie</h4>
         <p className="td-muted">Par liste et par jour, pour que la liste reste courte.</p>
@@ -2359,7 +2357,6 @@ function SettingsPanel({ settings, recurring, onDeleteRecurring, onClose, onSave
           </button>
           <button
             className="btn-primary"
-            disabled={!valid}
             onClick={() => {
               onSave(s);
               onClose();
