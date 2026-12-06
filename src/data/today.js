@@ -342,6 +342,23 @@ export const repeatDays = (kind, key) =>
 export function ensureRecurring(state, key, { workDay = true } = {}) {
   const wd = weekdayIndex(parseDateKey(key));
   const done = state.recurringGen[key] ?? [];
+  // Jour sans taff : les récurrentes taff déjà posées et pas faites s'en vont (elles
+  // reviendront si du taff apparaît dans la Semaine ce jour-là)
+  if (!workDay) {
+    const stray = state.tasks.filter((t) => t.recurringId && t.date === key && !t.done && areaOf(t) === 'taff');
+    if (stray.length) {
+      const ids = stray.map((t) => t.recurringId);
+      return ensureRecurring(
+        {
+          ...state,
+          tasks: state.tasks.filter((t) => !stray.includes(t)),
+          recurringGen: { ...state.recurringGen, [key]: done.filter((id) => !ids.includes(id)) },
+        },
+        key,
+        { workDay },
+      );
+    }
+  }
   const due = state.recurring.filter(
     (r) => r.days.includes(wd) && !done.includes(r.id) && (workDay || r.area !== 'taff'),
   );

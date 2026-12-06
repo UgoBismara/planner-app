@@ -92,6 +92,12 @@ const recP = { ...makeRecurring({ text: 'Plantes', area: 'perso', days: [0, 1, 2
 const offDay = ensureRecurring(normalizeState({ recurring: [recT, recP] }), '2026-12-05', { workDay: false });
 eq('jour sans taff : seulement la perso', offDay.tasks.map((x) => x.text), ['Plantes']);
 eq('la taff arrive si du taff apparaît', ensureRecurring(offDay, '2026-12-05', { workDay: true }).tasks.map((x) => x.text), ['Plantes', 'Mails']);
+const posted = ensureRecurring(normalizeState({ recurring: [recT, recP] }), '2026-12-06', { workDay: true });
+const cleaned = ensureRecurring(posted, '2026-12-06', { workDay: false });
+eq('déjà posée un jour sans taff : retirée', cleaned.tasks.map((x) => x.text), ['Plantes']);
+eq('et pas marquée', cleaned.recurringGen['2026-12-06'], ['rp']);
+const doneT = { ...posted, tasks: posted.tasks.map((x) => (x.text === 'Mails' ? { ...x, done: true } : x)) };
+eq('faite : elle reste', ensureRecurring(doneT, '2026-12-06', { workDay: false }).tasks.length, 2);
 
 // ── Catégories ──
 eq('catégorie par défaut', priorityOf({}), 'should');

@@ -13,8 +13,110 @@ function isFirebaseReady() {
   }
 }
 
-// Fired by writeStoredValue so mounted useLocalStorage hooks pick the write up
+// Fired after every local write so all mounted hooks for that key pick it up
 const STORED_VALUE_EVENT = 'planner:stored-value';
+
+// ── Écritures vers Firestore ─────────────────────────────────────
+// Chaque modification part vers Firestore après DEBOUNCE_MS. Tant que Firestore ne l'a
+// pas confirmée, une copie reste dans localStorage sous UNSYNCED_PREFIX + clé : si
+// l'appli est fermée avant l'envoi (iPhone qui passe à une autre appli), la
+// modification repart au lancement suivant au lieu d'être écrasée par l'ancienne
+// version du cloud. Les envois en attente sont tenus par clé : changer de semaine
+// n'annule plus celui de la semaine précédente.
+const UNSYNCED_PREFIX = 'planner_unsynced:';
+const pending = new Map(); // clé -> { serialized, timer }
+
+const readItem = (key) => {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+const unsyncedValue = (key) => readItem(UNSYNCED_PREFIX + key);
+
+function markUnsynced(key, serialized) {
+  try {
+    window.localStorage.setItem(UNSYNCED_PREFIX + key, serialized);
+  } catch {
+    // stockage plein ou indisponible : l'envoi en mémoire reste
+  }
+}
+
+function clearUnsynced(key, serialized) {
+  try {
+    // Seulement si aucune modification plus récente n'attend
+    if (window.localStorage.getItem(UNSYNCED_PREFIX + key) === serialized) {
+      window.localStorage.removeItem(UNSYNCED_PREFIX + key);
+    }
+  } catch {
+    // rien à nettoyer
+  }
+}
+
+function sendNow(key, serialized) {
+  if (!isFirebaseReady()) {
+    clearUnsynced(key, serialized);
+    return Promise.resolve();
+  }
+  return setDoc(doc(db, 'planner', key), { v: serialized })
+    .then(() => clearUnsynced(key, serialized))
+    // Hors ligne, setDoc attend le réseau au lieu d'échouer : une erreur est donc un
+    // vrai refus (droits, taille). On lâche la copie pour ne pas la renvoyer en boucle.
+    .catch((error) => {
+      console.error('Firestore a refusé l’écriture de', key, error);
+      clearUnsynced(key, serialized);
+    });
+}
+
+function scheduleWrite(key, serialized) {
+  markUnsynced(key, serialized);
+  const prev = pending.get(key);
+  if (prev) clearTimeout(prev.timer);
+  const timer = setTimeout(() => {
+    pending.delete(key);
+    sendNow(key, serialized);
+  }, DEBOUNCE_MS);
+  pending.set(key, { serialized, timer });
+}
+
+// Envoie tout de suite ce qui attend (appli mise en arrière-plan ou fermée)
+export function flushPendingWrites() {
+  for (const [key, p] of pending) {
+    clearTimeout(p.timer);
+    pending.delete(key);
+    sendNow(key, p.serialized);
+  }
+}
+
+// Au lancement : renvoie les modifications restées en route la dernière fois
+function resendUnsynced() {
+  try {
+    const keys = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k?.startsWith(UNSYNCED_PREFIX)) keys.push(k.slice(UNSYNCED_PREFIX.length));
+    }
+    keys.forEach((key) => {
+      const value = unsyncedValue(key);
+      if (value !== null) sendNow(key, value);
+    });
+  } catch {
+    // stockage indisponible
+  }
+}
+
+if (typeof window !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushPendingWrites();
+  });
+  window.addEventListener('pagehide', flushPendingWrites);
+  resendUnsynced();
+}
+
+// origin : le hook qui écrit (il a déjà sa valeur et ne se la réapplique pas)
+const announce = (key, serialized, origin = null) =>
+  window.dispatchEvent(new CustomEvent(STORED_VALUE_EVENT, { detail: { key, serialized, origin } }));
 
 // One-shot write to any key, for data seeded outside React state (a week the user
 // isn't viewing). Firestore is read first so a week another device has edited is
@@ -30,7 +132,8 @@ export async function writeStoredValue(key, updater) {
       base = null;
     }
 
-    if (isFirebaseReady()) {
+    // Une modification locale pas encore envoyée prime sur le cloud
+    if (isFirebaseReady() && !pending.has(key) && unsyncedValue(key) === null) {
       try {
         const snap = await getDoc(doc(db, 'planner', key));
         if (snap.exists()) base = JSON.parse(snap.data().v);
@@ -44,14 +147,10 @@ export async function writeStoredValue(key, updater) {
 
     const serialized = JSON.stringify(next);
     window.localStorage.setItem(key, serialized);
-    // Mounted hooks for this key only learn of changes from Firestore snapshots,
-    // and our own write never comes back as one (it is skipped while pending, and
-    // the server ack is a metadata-only change onSnapshot doesn't deliver), so
-    // tell them directly
-    window.dispatchEvent(new CustomEvent(STORED_VALUE_EVENT, { detail: { key, serialized } }));
-    if (isFirebaseReady()) {
-      await setDoc(doc(db, 'planner', key), { v: serialized }).catch(() => {});
-    }
+    // Mounted hooks for this key learn of the change right away
+    announce(key, serialized);
+    markUnsynced(key, serialized);
+    await sendNow(key, serialized);
   } catch (error) {
     console.error('writeStoredValue error:', error);
   }
@@ -67,12 +166,8 @@ export function useLocalStorage(key, initialValue) {
     }
   });
 
-  const debounceRef = useRef(null);
-  // Tracks writes we initiated so we ignore our own Firestore snapshots
-  const localWriteRef = useRef(null);
-  // True while a local write hasn't been confirmed by Firestore yet —
-  // guards against an in-flight/stale snapshot overwriting newer local data
-  const pendingWriteRef = useRef(false);
+  const selfRef = useRef(null);
+  if (selfRef.current === null) selfRef.current = Symbol('useLocalStorage');
 
   // Re-read from localStorage when key changes (e.g. week navigation)
   const prevKeyRef = useRef(key);
@@ -88,13 +183,12 @@ export function useLocalStorage(key, initialValue) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
-  // Writes made with writeStoredValue (same tab): apply them right away, and
-  // remember them so the matching Firestore snapshot is ignored
+  // Writes made in this tab (by this hook, another hook on the same key, or
+  // writeStoredValue): apply them right away
   useEffect(() => {
     const onWrite = (e) => {
-      if (e.detail.key !== key) return;
+      if (e.detail.key !== key || e.detail.origin === selfRef.current) return;
       try {
-        localWriteRef.current = e.detail.serialized;
         setStoredValue(JSON.parse(e.detail.serialized));
       } catch {
         // unparsable value: keep the current state
@@ -111,29 +205,36 @@ export function useLocalStorage(key, initialValue) {
     const unsub = onSnapshot(
       doc(db, 'planner', key),
       (snap) => {
-        // Ignore snapshots caused by our own pending writes
+        // Our own write echoed back before the server confirmed it
         if (snap.metadata.hasPendingWrites) return;
-        // We have a local write not yet confirmed by Firestore — this snapshot
-        // predates it, so applying it would revert/lose the newer local data
-        if (pendingWriteRef.current) return;
+        // A newer local change for this key is about to be sent
+        if (pending.has(key)) return;
 
+        const localItem = readItem(key);
         if (!snap.exists()) {
           // Firestore has no data for this key — push localStorage if we have it
-          const localItem = window.localStorage.getItem(key);
-          if (localItem !== null) {
-            setDoc(doc(db, 'planner', key), { v: localItem }).catch(() => {});
-          }
+          if (localItem !== null) sendNow(key, localItem);
           return;
         }
 
         try {
-          const remote = JSON.parse(snap.data().v);
-          const remoteStr = JSON.stringify(remote);
-          // Only update if different from what we last wrote locally
-          if (localWriteRef.current === remoteStr) return;
+          const remoteStr = JSON.stringify(JSON.parse(snap.data().v));
+          // Local change Firestore never received (app closed too soon): send it
+          // again rather than let the older cloud version wipe it
+          const unsynced = unsyncedValue(key);
+          if (unsynced !== null) {
+            if (unsynced === remoteStr) clearUnsynced(key, unsynced);
+            else {
+              sendNow(key, unsynced);
+              return;
+            }
+          }
+          if (localItem === remoteStr) return;
           window.localStorage.setItem(key, remoteStr);
-          setStoredValue(remote);
-        } catch {}
+          setStoredValue(JSON.parse(remoteStr));
+        } catch {
+          // unreadable remote value: keep the local one
+        }
       },
       () => {} // ignore Firestore errors (e.g. offline)
     );
@@ -155,22 +256,9 @@ export function useLocalStorage(key, initialValue) {
 
       setStoredValue(valueToStore);
       window.localStorage.setItem(key, serialized);
-      localWriteRef.current = serialized;
-      pendingWriteRef.current = true;
-
-      // Debounced write to Firestore
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-      debounceRef.current = setTimeout(() => {
-        if (!isFirebaseReady()) {
-          pendingWriteRef.current = false;
-          return;
-        }
-        setDoc(doc(db, 'planner', key), { v: serialized })
-          .catch(() => {})
-          .finally(() => {
-            pendingWriteRef.current = false;
-          });
-      }, DEBOUNCE_MS);
+      // Other hooks mounted on the same key (another tab of the app) follow
+      announce(key, serialized, selfRef.current);
+      scheduleWrite(key, serialized);
     } catch (error) {
       console.error('useLocalStorage error:', error);
     }
