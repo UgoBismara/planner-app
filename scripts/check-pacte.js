@@ -1,6 +1,6 @@
 // Vérifie la logique de l'onglet Pacte : états des piliers, séries, fissures réparées
-// (kintsugi), tapisserie, soirées à risque, sport coché depuis la Semaine, données,
-// trophées et notifications.
+// (kintsugi), compteur « jamais deux fois », ordre des piliers, tapisserie, sport coché
+// depuis la Semaine, données, trophées et notifications.
 // Usage : npm run check:pacte
 import {
   normalizePacte,
@@ -18,12 +18,11 @@ import {
   bodyProgress,
   drinksAvoided,
   dayActivities,
-  isRisky,
-  riskActivities,
   doneSport,
   applyAutoSport,
-  recordRisks,
   riskOutcomes,
+  activePillarsOn,
+  neverTwiceRuns,
   insights,
   computeStats,
   unlockedIds,
@@ -86,6 +85,18 @@ const s1b = base({ '2026-12-03': { v: { alc: 'slip' } } });
 eq('jour N en cours', pillarRuns(s1b, alcohol, today).current, 2);
 eq('parfaites', perfectRuns(s1, today), { current: 1, best: 2, total: 3, months: { '2026-12': 3 } });
 
+// ── Ordre des piliers : ceux « à faire » d'abord, le pilier « zéro » à la fin ──
+eq('ordre affiché', activePillarsOn(s1.pillars, today).map((p) => p.id), ['food', 'move', 'alc']);
+eq('ordre du résumé', daySummary(s1, today, today).states.map((x) => x.pillar.id), ['food', 'move', 'alc']);
+
+// ── Le grand compteur : jamais deux fois de suite ──
+eq('jamais deux fois : un écart isolé ne casse rien', neverTwiceRuns(s1, today), { current: 5, best: 5 });
+const t = true;
+const twice = base({ '2026-12-01': { v: { food: [t, t, false], move: 'full' } }, '2026-12-02': { v: { food: [t, t, false] } }, '2026-12-03': { v: { food: [t, t, false] } } });
+eq('jamais deux fois : bouger raté deux jours de suite', neverTwiceRuns(twice, '2026-12-04'), { current: 1, best: 2 });
+const slipTwice = base({ '2026-12-03': { v: { alc: 'slip', food: [t, t, false], move: 'full' } }, '2026-12-04': { v: { alc: 'slip' } } });
+eq('jamais deux fois : écart déclaré aujourd’hui après hier', neverTwiceRuns(slipTwice, '2026-12-04'), { current: 0, best: 1 });
+
 // ── Kintsugi ──
 const k1 = pillarCracks(s1, alcohol, today);
 eq('fissure en réparation (2/3, aujourd’hui confirmé)', k1.cracks.map((c) => [c.key, c.repaired, c.progress]), [['2026-12-03', false, 2]]);
@@ -108,7 +119,7 @@ eq('décembre 2026 commence un mardi', grid[0], null);
 eq('1er décembre en 2e case', grid[1].key, '2026-12-01');
 eq('cases multiples de 7', grid.length % 7, 0);
 eq('futur', grid.find((c) => c?.key === '2026-12-06').future, true);
-eq('rayures', grid.find((c) => c?.key === '2026-12-03').stripes.map((r) => r.state), ['slip', 'pending', 'met'].map((x, i) => (i === 1 ? 'missed' : x)));
+eq('rayures (pilier « zéro » en dernier)', grid.find((c) => c?.key === '2026-12-03').stripes.map((r) => r.state), ['missed', 'met', 'slip']);
 eq('fissure dans la case', Boolean(grid.find((c) => c?.key === '2026-12-03').crack), true);
 eq('mois', monthsBetween('2026-11-20', '2027-02-02'), ['2026-11', '2026-12', '2027-01', '2027-02']);
 eq('stats du mois', monthStats(s1, '2026-12', today), { tracked: 5, perfect: 3, repaired: 0 });
@@ -120,7 +131,7 @@ eq('corps : jour 10', [bodyProgress(10).reached.length, bodyProgress(10).next.da
 eq('corps : au bout', bodyProgress(400).next, null);
 eq('verres évités (7/sem, 4 jours tenus)', drinksAvoided(s1, alcohol, today), 4);
 
-// ── Semaine : activités, sport et soirées ──
+// ── Semaine : activités et sport ──
 const sat = new Date(2026, 11, 5);
 const weekData = [[], [], [], [], [{ id: 'a1', title: 'Apéro chez Paul', time: '20:00' }], [{ id: 'a2', title: 'Réunion projet', time: '10:00', done: true }, { id: 'a3', title: 'Anniv Léa', allDay: true }], []];
 const recurring = [
@@ -131,13 +142,6 @@ const occ = `plan_ev_bike|${plannerWeekKey(sat)}|5`;
 const acts = dayActivities(sat, weekPlannerDayKey(sat), { weekData, recurring, recurringDone: [occ] });
 eq('activités du samedi', acts.map((a) => [a.id, a.done]), [['a2', true], ['plan_ev_bike', true], ['a3', false]]);
 eq('sport fait', doneSport(acts), 'Vélo');
-eq('soirées à risque', riskActivities(acts).map((a) => a.id), ['a3']);
-eq('apéro à risque', isRisky({ title: 'Apéro chez Paul' }), true);
-eq('afterwork à risque', isRisky({ title: 'Afterwork équipe' }), true);
-eq('barbecue ≠ bar seul', isRisky({ title: 'Barre de céréales' }), false);
-eq('ultimate pas à risque…', isRisky({ title: 'Ultimate' }), false);
-eq('…sauf si on l’ajoute', isRisky({ title: 'Ultimate' }, ['ultimate']), true);
-eq('catégorie sociale', isRisky({ title: 'Chez Max', category: 'social' }), true);
 
 const auto1 = applyAutoSport(base(), today, 'Vélo');
 eq('sport coché tout seul', [auto1.days[today].v.move, auto1.days[today].auto.move], ['full', 'Vélo']);
@@ -145,9 +149,8 @@ const unticked = { ...auto1, days: { ...auto1.days, [today]: { ...auto1.days[tod
 eq('décoché à la main : ne revient pas', applyAutoSport(unticked, today, 'Vélo'), unticked);
 eq('rien à poser', applyAutoSport(base(), today, null), base());
 
-const r1 = recordRisks(base(), '2026-12-04', [{ id: 'a1', title: 'Apéro chez Paul', time: '20:00' }]);
-eq('soirée enregistrée', r1.risks['2026-12-04'].a1.title, 'Apéro chez Paul');
-eq('pas de doublon', recordRisks(r1, '2026-12-04', [{ id: 'a1', title: 'Apéro chez Paul' }]), r1);
+// Mode soirée
+const r1 = base({}, { risks: { '2026-12-04': { manual: { title: 'Ce soir, tu sors', held: false, softs: 2 } } } });
 eq('soirée passée sans écart = tenue', riskOutcomes(r1, today).held, 1);
 const r2 = { ...r1, days: { '2026-12-04': { v: { alc: 'slip' } } } };
 eq('soirée avec écart', riskOutcomes(r2, today).held, 0);
@@ -181,10 +184,7 @@ eq('rappel du soir', duePacteNotifications(sNotif, { key: today, hour: 21 }, [])
 eq('déjà envoyé', duePacteNotifications(sNotif, { key: today, hour: 21 }, ['pacte-seal']), []);
 const closed = base({ [today]: { closedAt: 'x' } });
 eq('journée scellée : rien', duePacteNotifications(closed, { key: today, hour: 21 }, []), []);
-const withPlan = base({}, { plans: [{ preset: 'alcohol', if: 'On me propose un verre', then: 'Je prends un soft' }] });
-eq('alerte soirée le matin', duePacteNotifications(withPlan, { key: today, hour: 7 }, [], { risky: [{ title: '🎉 Apéro chez Paul', time: '20:00' }], morningHour: 7 }).map((n) => [n.title, n.body]), [
-  ['Aujourd’hui : Apéro chez Paul à 20 h', 'Ton plan : si on me propose un verre, alors je prends un soft.'],
-]);
+eq('le matin : plus d’alerte soirée', duePacteNotifications(base(), { key: today, hour: 7 }, []), []);
 eq('pas de pacte signé', duePacteNotifications({}, { key: today, hour: 21 }, []), []);
 
 if (errors.length) {

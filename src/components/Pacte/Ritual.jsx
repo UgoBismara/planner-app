@@ -178,12 +178,6 @@ export default function Ritual({ dayKey, pillars, day, implicitIds, onSeal, onCl
               ))}
             </div>
 
-            {result.milestone && (
-              <div className="pc-unlock body">
-                <span className="pc-unlock-kicker">Ton corps · {result.milestone.title}</span>
-                <p>{result.milestone.text}</p>
-              </div>
-            )}
             {result.unlocked.map((a) => (
               <div key={a.id} className="pc-unlock trophy">
                 <span className="pc-trophy-badge on">
@@ -196,14 +190,6 @@ export default function Ritual({ dayKey, pillars, day, implicitIds, onSeal, onCl
                 </span>
               </div>
             ))}
-            {result.tomorrowRisks.length > 0 && (
-              <div className="pc-unlock risk">
-                <span className="pc-unlock-kicker">Demain</span>
-                <p>
-                  {result.tomorrowRisks.map((r) => `${r.label}${r.time ? ` à ${r.time}` : ''}`).join(', ')} : relis ton plan avant d’y aller.
-                </p>
-              </div>
-            )}
             {result.offerCapsule && (
               <button type="button" className="pc-unlock capsule" onClick={onWriteCapsule}>
                 <Mail size={18} />

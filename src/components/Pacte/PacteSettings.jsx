@@ -11,12 +11,12 @@ export default function PacteSettings({ state, todayKey, onSave, onReset, onClos
   const [why, setWhy] = useState(state.why);
   const [plans, setPlans] = useState(() => state.plans.map((p) => ({ ...p })));
   const [alts, setAlts] = useState(() => state.alternatives.join('\n'));
-  const [words, setWords] = useState(() => state.riskWords.join(', '));
   const [drinks, setDrinks] = useState(Number(state.baseline.drinksPerWeek) || 0);
   const [settings, setSettings] = useState({ ...state.settings });
   const [resetStep, setResetStep] = useState(0);
 
-  const active = pillars.filter((p) => !p.archivedAt || p.archivedAt > todayKey);
+  // Même ordre qu'à l'écran : les piliers « zéro » à la fin
+  const active = pillars.filter((p) => !p.archivedAt || p.archivedAt > todayKey).sort((a, b) => (a.kind === 'avoid') - (b.kind === 'avoid'));
   const patch = (id, change) => setPillars((prev) => prev.map((p) => (p.id === id ? { ...p, ...change } : p)));
 
   const remove = (p) => {
@@ -37,10 +37,6 @@ export default function PacteSettings({ state, todayKey, onSave, onReset, onClos
       plans: plans.filter((p) => p.if.trim() && p.then.trim()),
       alternatives: alts
         .split('\n')
-        .map((s) => s.trim())
-        .filter(Boolean),
-      riskWords: words
-        .split(',')
         .map((s) => s.trim())
         .filter(Boolean),
       baseline: { ...state.baseline, drinksPerWeek: drinks },
@@ -97,6 +93,22 @@ export default function PacteSettings({ state, todayKey, onSave, onReset, onClos
                 </div>
               </div>
             )}
+            {p.preset === 'alcohol' && (
+              <div className="pc-set-field">
+                <span>Verres par semaine, avant (pour les verres évités)</span>
+                <div className="pc-stepper" style={{ '--c': p.color }}>
+                  <button type="button" onClick={() => setDrinks((d) => Math.max(0, d - 1))} aria-label="Moins">
+                    <Minus size={15} />
+                  </button>
+                  <span>
+                    <strong>{drinks}</strong>
+                  </span>
+                  <button type="button" onClick={() => setDrinks((d) => d + 1)} aria-label="Plus">
+                    <Plus size={15} />
+                  </button>
+                </div>
+              </div>
+            )}
             {p.kind === 'check' && (
               <label className="pc-toggle">
                 <input type="checkbox" checked={p.auto === 'sport'} onChange={(e) => patch(p.id, { auto: e.target.checked ? 'sport' : null })} />
@@ -146,35 +158,11 @@ export default function PacteSettings({ state, todayKey, onSave, onReset, onClos
         </button>
       </section>
 
-      <section className="pc-set">
-        <h4>Pendant une vague, je peux…</h4>
-        <textarea className="pc-input area" rows={4} value={alts} onChange={(e) => setAlts(e.target.value)} aria-label="Une idée par ligne" />
-        <p className="pc-soft-text small">Une idée par ligne.</p>
-      </section>
-
-      {active.some((p) => p.kind === 'avoid') && (
+      {active.some((p) => p.kind === 'avoid' && p.preset !== 'alcohol') && (
         <section className="pc-set">
-          <h4>Soirées à risque</h4>
-          <p className="pc-soft-text small">
-            Repérées dans la Semaine : apéros, anniversaires, restos, soirées, événements « Social »… Ajoute tes propres mots (ex. ultimate, si l’après-match finit au bar).
-          </p>
-          <input className="pc-input small" value={words} onChange={(e) => setWords(e.target.value)} placeholder="ultimate, poker, …" />
-          {active.some((p) => p.preset === 'alcohol') && (
-            <div className="pc-set-field">
-              <span>Verres par semaine, avant</span>
-              <div className="pc-stepper" style={{ '--c': '#BF5AF2' }}>
-                <button type="button" onClick={() => setDrinks((d) => Math.max(0, d - 1))} aria-label="Moins">
-                  <Minus size={15} />
-                </button>
-                <span>
-                  <strong>{drinks}</strong>
-                </span>
-                <button type="button" onClick={() => setDrinks((d) => d + 1)} aria-label="Plus">
-                  <Plus size={15} />
-                </button>
-              </div>
-            </div>
-          )}
+          <h4>Pendant une vague, je peux…</h4>
+          <textarea className="pc-input area" rows={4} value={alts} onChange={(e) => setAlts(e.target.value)} aria-label="Une idée par ligne" />
+          <p className="pc-soft-text small">Une idée par ligne.</p>
         </section>
       )}
 
@@ -192,10 +180,6 @@ export default function PacteSettings({ state, todayKey, onSave, onReset, onClos
               </option>
             ))}
           </select>
-        </label>
-        <label className="pc-toggle">
-          <input type="checkbox" checked={settings.notifyRisk !== false} onChange={(e) => setSettings((s) => ({ ...s, notifyRisk: e.target.checked }))} />
-          Le matin d’une soirée à risque, me rappeler mon plan
         </label>
         <p className="pc-soft-text small">Les notifications s’activent sur ce téléphone depuis les réglages de l’onglet Aujourd’hui.</p>
       </section>
@@ -217,7 +201,7 @@ export default function PacteSettings({ state, todayKey, onSave, onReset, onClos
         )}
         {resetStep === 1 && (
           <>
-            <p className="pc-soft-text small">Tout sera effacé : piliers, tapisserie, vagues, trophées. Impossible de revenir en arrière.</p>
+            <p className="pc-soft-text small">Tout sera effacé : piliers, tapisserie, historique. Impossible de revenir en arrière.</p>
             <div className="pc-sheet-actions">
               <button type="button" className="pc-btn danger-soft" onClick={onReset}>
                 Oui, tout effacer

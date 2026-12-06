@@ -14,7 +14,7 @@ import webpush from 'web-push';
 import { TODAY_KEY } from '../src/data/today.js';
 import { PUSH_KEY, PUSH_LOG_KEY, parisNow, dueNotifications, recordSent } from '../src/data/pushPlan.js';
 import { parisClock, plannerWeekKey, eventsOn, dueEventReminders } from '../src/data/eventReminders.js';
-import { PACTE_KEY, normalizePacte, dayActivities, riskActivities, duePacteNotifications } from '../src/data/pacte.js';
+import { PACTE_KEY, normalizePacte, duePacteNotifications } from '../src/data/pacte.js';
 
 const PROJECT = 'planner-app-83b8b';
 const API_KEY = 'AIzaSyAXdi1h53I67xY4EZ0oHKtI6wtmoXR6hM8';
@@ -109,13 +109,9 @@ export default async function handler(req, res) {
       const events = eventsOn(clock.date, clock.isoDay, { weekData, recurring, exceptions, overrides });
       due.push(...dueEventReminders(events, clock.minutes, Number(settings.eventLead) || 15, log[now.key] ?? []));
     }
-    // Pacte : sceller la journée le soir, et le plan le matin d'une soirée à risque
+    // Pacte : sceller la journée le soir
     const pacte = normalizePacte(pacteRaw);
-    if (pacte.signedOn) {
-      const acts = dayActivities(clock.date, clock.isoDay, { weekData, recurring, exceptions, overrides });
-      const risky = riskActivities(acts, pacte.riskWords).filter((a) => !pacte.risks[now.key]?.[a.id]?.dismissed);
-      due.push(...duePacteNotifications(pacte, now, log[now.key] ?? [], { risky, morningHour: settings.morningHour ?? 7 }));
-    }
+    if (pacte.signedOn) due.push(...duePacteNotifications(pacte, now, log[now.key] ?? []));
     if (!due.length || !subs.length) return res.status(200).json({ now, due: [] });
 
     // Journal d'abord : une tâche qui tournerait deux fois dans l'heure n'envoie pas deux fois

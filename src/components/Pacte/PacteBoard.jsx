@@ -7,12 +7,9 @@ import {
   HeartPulse,
   Lock,
   Mail,
-  MoonStar,
-  PartyPopper,
   PenLine,
   ScrollText,
   Sparkles,
-  Waves,
   Grid3x3,
 } from 'lucide-react';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
@@ -32,17 +29,16 @@ import {
   missedYesterday,
   perfectRuns,
   ritualRuns,
+  neverTwiceRuns,
   alcoholPillar,
   avoidPillars,
   bodyProgress,
   drinksAvoided,
   dayActivities,
-  riskActivities,
   activityLabel,
   doneSport,
   plannedSport,
   applyAutoSport,
-  recordRisks,
   crackIndex,
   insights,
   makePillar,
@@ -68,6 +64,7 @@ import './Pacte.css';
 const joinFr = (xs) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} et ${xs[xs.length - 1]}`);
 const lc = (s) => (s ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 const fmtInt = (n) => Math.round(n).toLocaleString('fr-FR');
+const days = (n) => `jour${n > 1 ? 's' : ''}`;
 
 // ── Carte d'un pilier ────────────────────────────────────────────
 function PillarCard({ s, runs, warnTwice, auto, planned, onPrimary, onMini, onValue, onMore }) {
@@ -77,7 +74,8 @@ function PillarCard({ s, runs, warnTwice, auto, planned, onPrimary, onMini, onVa
 
   let sub;
   if (p.kind === 'avoid') {
-    sub = s.state === 'slip' ? 'Écart aujourd’hui' : `${met ? 'Tenu' : 'En cours'} · jour ${runs.current}`;
+    // La série s'affiche en bas, comme pour les autres piliers
+    sub = s.state === 'slip' ? 'Écart aujourd’hui' : met ? 'Confirmé ✓' : 'Se confirme ce soir';
   } else if (p.kind === 'meals') {
     sub = `${s.count ?? 0}/${p.target} repas sains`;
   } else if (p.kind === 'count') {
@@ -138,8 +136,6 @@ function PillarCard({ s, runs, warnTwice, auto, planned, onPrimary, onMini, onVa
       <div className="pc-pillar-foot">
         {warnTwice ? (
           <span className="pc-twice">Ne rate pas deux fois</span>
-        ) : p.kind === 'avoid' && s.state === 'pending' && runs.current < 2 ? (
-          <span className="pc-foot-hint">se confirme ce soir</span>
         ) : runs.current >= 2 ? (
           <span className="pc-streak">
             <Flame size={12} /> {runs.current} j
@@ -174,7 +170,7 @@ function Fold({ icon, title, meta, children, className = '' }) {
   );
 }
 
-// ── Corps qui se répare ──────────────────────────────────────────
+// ── Zéro alcool, côté santé ──────────────────────────────────────
 function BodyTimeline({ days, best, drinks, color }) {
   const prog = bodyProgress(days);
   return (
@@ -202,10 +198,7 @@ function BodyTimeline({ days, best, drinks, color }) {
               <div>
                 <strong>{m.title}</strong>
                 {reached || seen ? (
-                  <p>
-                    {m.text}
-                    {seen && <em> Déjà vécu une fois, à retrouver.</em>}
-                  </p>
+                  <p>{m.text}</p>
                 ) : isNext ? (
                   <>
                     <span className="pc-tl-bar">
@@ -237,19 +230,16 @@ export default function PacteBoard() {
   }, []);
   const todayKey = dateKey(now);
   const yesterdayKey = addDays(todayKey, -1);
-  const tomorrowKey = addDays(todayKey, 1);
   const todayDate = parseDateKey(todayKey);
   const yDate = parseDateKey(yesterdayKey);
-  const tDate = parseDateKey(tomorrowKey);
 
   const [raw, setRaw] = useLocalStorage(PACTE_KEY, null);
   const state = useMemo(() => normalizePacte(raw), [raw]);
   const update = (fn) => setRaw((prev) => fn(normalizePacte(prev)));
 
-  // Semaine : séances de sport cochées et soirées à venir
+  // Semaine : séances de sport prévues et cochées
   const [weekData] = useLocalStorage(plannerWeekKey(todayDate), []);
   const [yWeekData] = useLocalStorage(plannerWeekKey(yDate), []);
-  const [tWeekData] = useLocalStorage(plannerWeekKey(tDate), []);
   const [recurring] = useLocalStorage('planner_recurring', []);
   const [exceptions] = useLocalStorage('planner_recurring_exceptions', []);
   const [overrides] = useLocalStorage('planner_recurring_overrides', {});
@@ -258,31 +248,26 @@ export default function PacteBoard() {
   const planner = { recurring, exceptions, overrides, recurringDone };
   const todayActs = dayActivities(todayDate, weekPlannerDayKey(todayDate), { ...planner, weekData });
   const yActs = dayActivities(yDate, weekPlannerDayKey(yDate), { ...planner, weekData: yWeekData });
-  const tActs = dayActivities(tDate, weekPlannerDayKey(tDate), { ...planner, weekData: tWeekData });
   const todaySport = doneSport(todayActs);
   const ySport = doneSport(yActs);
-  const risky = riskActivities(todayActs, state.riskWords);
-  const riskIds = risky.map((a) => a.id).join(',');
-  const hasAvoidToday = avoidPillars(state, todayKey).length > 0;
 
-  // Report du sport fait (aujourd'hui, hier) et des soirées repérées
+  // Report du sport fait (aujourd'hui, hier)
   const sync = (s) => {
     if (!s.signedOn) return s;
     let n = applyAutoSport(s, todayKey, todaySport);
     if (yesterdayKey >= s.signedOn) n = applyAutoSport(n, yesterdayKey, ySport);
-    if (risky.length && avoidPillars(n, todayKey).length) n = recordRisks(n, todayKey, risky);
     return n;
   };
   useEffect(() => {
     if (sync(state) !== state) update(sync);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [todayKey, todaySport, ySport, riskIds, state.signedOn, hasAvoidToday]);
+  }, [todayKey, todaySport, ySport, state.signedOn]);
 
   // ── Panneaux ──
   const [sheet, setSheet] = useState(null); // { kind: 'avoid' | 'pillar' | 'day', id | key }
   const [ritualOpen, setRitualOpen] = useState(false);
   const [sosOpen, setSosOpen] = useState(false);
-  const [party, setParty] = useState(null); // { id, title, time }
+  const [party, setPartyOpen] = useState(null); // { id, title, time }
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [capsuleWrite, setCapsuleWrite] = useState(false);
   const [capsuleOpen, setCapsuleOpen] = useState(false);
@@ -298,10 +283,11 @@ export default function PacteBoard() {
     });
   const patchDay = (key, patch) =>
     update((s) => ({ ...s, days: { ...s.days, [key]: { ...(s.days[key] ?? {}), ...patch } } }));
-  const setRisk = (id, patch, base = {}) =>
+  // Mode soirée : softs comptés et soirée tenue, gardés au jour
+  const setParty = (id, patch, base = {}) =>
     update((s) => {
       const day = s.risks[todayKey] ?? {};
-      const current = day[id] ?? { title: base.title ?? 'Soirée', time: base.time ?? '', planned: false, held: false, softs: 0 };
+      const current = day[id] ?? { title: base.title ?? 'Soirée', time: base.time ?? '', held: false, softs: 0 };
       return { ...s, risks: { ...s.risks, [todayKey]: { ...day, [id]: { ...current, ...patch } } } };
     });
 
@@ -336,15 +322,10 @@ export default function PacteBoard() {
   const states = sum.states.map((s) => ({ ...s, value: today?.v?.[s.pillar.id] }));
   const runs = Object.fromEntries(pillars.map((p) => [p.id, pillarRuns(state, p, todayKey)]));
   const alcohol = alcoholPillar(state, todayKey);
-  const mainAvoid = alcohol ?? avoidPillars(state, todayKey)[0] ?? null;
   const perfect = perfectRuns(state, todayKey);
   const sealed = sum.closed && sum.perfect;
-  const counter = mainAvoid ? runs[mainAvoid.id].current : perfect.current;
-  const caption = mainAvoid
-    ? mainAvoid.preset === 'alcohol'
-      ? `jour${counter > 1 ? 's' : ''} sans alcool`
-      : `jour${counter > 1 ? 's' : ''} · ${lc(mainAvoid.label)}`
-    : `journée${counter > 1 ? 's' : ''} parfaite${counter > 1 ? 's' : ''} d’affilée`;
+  // Le grand compteur suit la règle du pacte, tous piliers confondus
+  const counter = neverTwiceRuns(state, todayKey).current;
   const sealHour = Number(state.settings.sealHour) || 21;
   const evening = now.getHours() >= sealHour;
   const planned = plannedSport(todayActs).map((a) => ({ label: activityLabel(a), time: hour(a.time) }));
@@ -375,17 +356,7 @@ export default function PacteBoard() {
       ? activePillarsOn(state.pillars, yesterdayKey).filter((p) => p.kind !== 'avoid' && yesterdayDay?.v?.[p.id] === undefined)
       : [];
 
-  // Soirées du jour : repérées dans la Semaine, ou ouvertes à la main (mode soirée)
-  const riskState = state.risks[todayKey] ?? {};
-  const risks = mainAvoid
-    ? [
-        ...risky.map((a) => ({ id: a.id, title: activityLabel(a), time: a.time, ...(riskState[a.id] ?? {}) })),
-        ...Object.entries(riskState)
-          .filter(([id]) => !risky.some((a) => a.id === id))
-          .map(([id, r]) => ({ id, ...r })),
-      ].filter((r) => !r.dismissed)
-    : [];
-  const alcoholPlan = state.plans.find((p) => p.preset === 'alcohol' && p.if && p.then);
+  const partyState = state.risks[todayKey] ?? {};
 
   const capsuleReady = state.capsule && !state.capsule.openedAt && todayKey >= state.capsule.openOn;
 
@@ -401,11 +372,10 @@ export default function PacteBoard() {
 
     const after = daySummary(next, todayKey, todayKey);
     const kind = sealKind(after);
-    const al = alcoholPillar(next, todayKey);
-    const alDays = al ? pillarRuns(next, al, todayKey).current : 0;
+    const nt = neverTwiceRuns(next, todayKey).current;
     const perfAfter = perfectRuns(next, todayKey);
     const chips = [
-      al && kind !== 'slip' ? `Jour ${alDays} sans alcool` : null,
+      nt >= 2 ? `${nt} jours sans rater deux fois` : null,
       perfAfter.current >= 2 ? `${perfAfter.current} journées parfaites d’affilée` : null,
       perfAfter.total >= 1 && kind === 'perfect' ? `${perfAfter.total} sceau${perfAfter.total > 1 ? 'x' : ''} d’or au total` : null,
     ].filter(Boolean);
@@ -417,8 +387,6 @@ export default function PacteBoard() {
       chips,
       // Trophées retirés à la demande d'Ugo (2026-12-03)
       unlocked: [],
-      milestone: al && kind !== 'slip' ? BODY_MILESTONES.find((m) => m.days === alDays) ?? null : null,
-      tomorrowRisks: mainAvoid ? riskActivities(tActs, state.riskWords).map((a) => ({ label: activityLabel(a), time: hour(a.time) })) : [],
       offerCapsule: !next.capsule,
       closedStreak: ritualRuns(next, todayKey).current,
     };
@@ -467,53 +435,11 @@ export default function PacteBoard() {
         <div className="pc-aurora" style={{ backgroundImage: aurora }} aria-hidden="true" />
         <Seal states={states} sealed={sealed} engraving={`${engraving}${engraving.trim()}`} onClick={() => setRitualOpen(true)} label={sum.closed ? 'Revoir le rituel du soir' : 'Sceller la journée'}>
           <span className={`pc-seal-num${sealed ? ' gold' : ''}`}>{counter}</span>
-          <span className="pc-seal-cap">{caption}</span>
+          <span className="pc-seal-cap">{days(counter)} sans rater deux fois</span>
           {sealed && <span className="pc-seal-badge">✦ scellée</span>}
         </Seal>
         <p className="pc-status">{status}</p>
       </section>
-
-      {risks.map((r) =>
-        r.held ? (
-          <p key={r.id} className="pc-risk-done">
-            <MoonStar size={15} /> {r.title} : soirée tenue{r.softs ? ` · ${r.softs} soft${r.softs > 1 ? 's' : ''}` : ''}
-          </p>
-        ) : (
-          <div key={r.id} className="pc-risk">
-            <div className="pc-risk-head">
-              <span className="pc-risk-icon">
-                <PartyPopper size={18} />
-              </span>
-              <span>
-                <small>Soirée à risque · {r.time ? `à ${hour(r.time)}` : 'aujourd’hui'}</small>
-                <strong>{r.title}</strong>
-              </span>
-            </div>
-            {alcoholPlan && (
-              <p className="pc-risk-plan">
-                <em>Si</em> {lc(alcoholPlan.if)}, <em>alors</em> {lc(alcoholPlan.then)}.
-              </p>
-            )}
-            <div className="pc-risk-actions">
-              <button type="button" className={`pc-chip-btn${r.planned ? ' on' : ''}`} onClick={() => setRisk(r.id, { planned: !r.planned }, r)}>
-                {r.planned ? (
-                  <>
-                    <Check size={14} /> Plan prêt
-                  </>
-                ) : (
-                  'J’ai mon plan'
-                )}
-              </button>
-              <button type="button" className="pc-chip-btn" onClick={() => setParty({ id: r.id, title: r.title, time: r.time })}>
-                <PartyPopper size={14} /> Mode soirée
-              </button>
-              <button type="button" className="pc-chip-btn ghost" onClick={() => setRisk(r.id, { dismissed: true }, r)}>
-                Pas à risque
-              </button>
-            </div>
-          </div>
-        ),
-      )}
 
       <div className={`pc-pillars n${states.length}`}>
         {states.map((s) => (
@@ -537,16 +463,6 @@ export default function PacteBoard() {
           />
         ))}
       </div>
-
-      {mainAvoid && (
-        <button type="button" className="pc-sos" onClick={() => setSosOpen(true)}>
-          <span className="pc-sos-wave" aria-hidden="true" />
-          <Waves size={18} />
-          <span>
-            <strong>Une envie ?</strong> Surfe la vague
-          </span>
-        </button>
-      )}
 
       <button type="button" className={`pc-seal-cta${evening || sum.perfect ? ' ready' : ''}${sum.closed ? ' done' : ''}`} onClick={() => setRitualOpen(true)}>
         {sum.closed ? (
@@ -580,7 +496,7 @@ export default function PacteBoard() {
         {alcohol && alcoholRuns && (
           <Fold
             icon={<HeartPulse size={16} />}
-            title="Mon corps se répare"
+            title="Zéro alcool, côté santé"
             meta={bodyProgress(alcoholRuns.current).next ? `palier dans ${bodyProgress(alcoholRuns.current).inDays} j` : 'tout dévoilé'}
           >
             <BodyTimeline days={alcoholRuns.current} best={alcoholRuns.best} drinks={drinksAvoided(state, alcohol, todayKey)} color={alcohol.color} />
@@ -675,8 +591,7 @@ export default function PacteBoard() {
           }}
           onParty={() => {
             setSheet(null);
-            const r = risks.find((x) => !x.held);
-            setParty(r ? { id: r.id, title: r.title, time: r.time } : { id: 'manual', title: 'Ce soir, tu sors', time: '' });
+            setPartyOpen({ id: 'manual', title: 'Ce soir, tu sors', time: '' });
           }}
           onClose={() => setSheet(null)}
         />
@@ -723,7 +638,7 @@ export default function PacteBoard() {
       )}
       {sosOpen && (
         <SosWave
-          pillars={avoidPillars(state, todayKey)}
+          pillars={avoidPillars(state, todayKey).filter((p) => p.preset !== 'alcohol')}
           why={state.why}
           plans={state.plans}
           alternatives={state.alternatives}
@@ -736,18 +651,14 @@ export default function PacteBoard() {
         <PartyMode
           event={party}
           plans={state.plans}
-          softs={riskState[party.id]?.softs ?? 0}
-          held={Boolean(riskState[party.id]?.held)}
-          onSofts={(n) => setRisk(party.id, { softs: n }, party)}
+          softs={partyState[party.id]?.softs ?? 0}
+          held={Boolean(partyState[party.id]?.held)}
+          onSofts={(n) => setParty(party.id, { softs: n }, party)}
           onHeld={() => {
-            setRisk(party.id, { held: true }, party);
+            setParty(party.id, { held: true }, party);
             if (alcohol && today?.v?.[alcohol.id] !== 'slip') setDayValue(todayKey, alcohol.id, 'ok');
           }}
-          onSos={() => {
-            setParty(null);
-            setSosOpen(true);
-          }}
-          onClose={() => setParty(null)}
+          onClose={() => setPartyOpen(null)}
         />
       )}
       {settingsOpen && (

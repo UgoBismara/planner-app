@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Heart, Phone, ScrollText, Sparkle, Waves, X } from 'lucide-react';
+import { Heart, ScrollText, Sparkle, Waves, X } from 'lucide-react';
 import { PillarIcon } from './icons';
-import { ALCOHOL_HELPLINE, surfedCount } from '../../data/pacte';
+import { surfedCount } from '../../data/pacte';
 
 // « Surfer la vague » (urge surfing) : une envie monte, culmine puis retombe. On ne
 // lutte pas, on l'observe en respirant, le temps qu'elle passe. La vague à l'écran
@@ -49,7 +49,6 @@ export default function SosWave({ pillars, why, plans, alternatives, urges, onFi
   const elapsedRef = useRef(0);
 
   const pillar = pillars.find((p) => p.id === pillarId) ?? pillars[0];
-  const isAlcohol = pillar?.preset === 'alcohol';
   const myPlans = plans.filter((p) => p.if && p.then && (!p.preset || p.preset === pillar?.preset));
 
   useEffect(() => {
@@ -288,7 +287,7 @@ export default function SosWave({ pillars, why, plans, alternatives, urges, onFi
                   <Heart size={32} />
                 </div>
                 <h2 className="pc-display">Ce n’est pas grave.</h2>
-                <p className="pc-soft-text big">L’écart est noté, sans procès. Tes jours tenus restent dans ta tapisserie.</p>
+                <p className="pc-soft-text big">L’écart est noté, sans drame. Tes jours tenus restent dans ta tapisserie.</p>
                 <p className="pc-soft-text">La fissure se changera en or après 3 jours tenus. Ça commence demain matin.</p>
               </>
             )}
@@ -296,16 +295,6 @@ export default function SosWave({ pillars, why, plans, alternatives, urges, onFi
               Fermer
             </button>
           </div>
-        )}
-
-        {isAlcohol && phase !== 'done' && (
-          <p className="pc-help">
-            Envie d’en parler à quelqu’un ? {ALCOHOL_HELPLINE.label} :{' '}
-            <a href={`tel:${ALCOHOL_HELPLINE.tel}`}>
-              <Phone size={12} /> {ALCOHOL_HELPLINE.phone}
-            </a>{' '}
-            ({ALCOHOL_HELPLINE.hours}).
-          </p>
         )}
       </div>
     </div>

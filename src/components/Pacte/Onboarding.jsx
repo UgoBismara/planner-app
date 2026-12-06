@@ -7,7 +7,6 @@ import {
   DEFAULT_PLANS,
   MAX_PILLARS,
   WHY_SUGGESTIONS,
-  ALCOHOL_HELPLINE,
   addDays,
 } from '../../data/pacte';
 import { longDate } from './format';
@@ -194,7 +193,7 @@ export default function Onboarding({ todayKey, onSign }) {
     return (
       <div className="pc-onboard intro">
         <div className="pc-intro-rings" aria-hidden="true">
-          {['#BF5AF2', '#30D158', '#FF7043', '#7D7AFF'].map((c, i) => (
+          {['#30D158', '#FF7043', '#7D7AFF', '#BF5AF2'].map((c, i) => (
             <span key={c} style={{ '--c': c, '--i': i }} />
           ))}
           <b>✦</b>
@@ -210,7 +209,7 @@ export default function Onboarding({ todayKey, onSign }) {
             <strong>Le sport se coche tout seul</strong> quand tu valides ta séance dans la Semaine.
           </li>
           <li>
-            <strong>Une alerte avant les soirées</strong> à risque, avec ton plan.
+            <strong>Une version mini</strong> pour chaque pilier, les jours sans énergie.
           </li>
           <li>
             <strong>Un écart n’efface rien</strong> : la fissure se répare en or.
@@ -289,7 +288,7 @@ export default function Onboarding({ todayKey, onSign }) {
           {since === 'date' && (
             <input type="date" className="pc-input" value={sinceDate} max={todayKey} onChange={(e) => setSinceDate(e.target.value || todayKey)} />
           )}
-          <p className="pc-soft-text">Ton compteur part du {longDate(alcoholSince > todayKey ? todayKey : alcoholSince)}.</p>
+          <p className="pc-soft-text">Le pilier compte à partir du {longDate(alcoholSince > todayKey ? todayKey : alcoholSince)}.</p>
 
           <p className="pc-label">Avant, combien de verres par semaine, environ ?</p>
           <div className="pc-stepper big" style={{ '--c': '#BF5AF2' }}>
@@ -304,9 +303,6 @@ export default function Onboarding({ todayKey, onSign }) {
             </button>
           </div>
           <p className="pc-soft-text small">Ça sert à compter les verres évités. Rien d’autre.</p>
-          <p className="pc-help">
-            Si tu buvais beaucoup chaque jour, l’arrêt brutal peut provoquer un sevrage dangereux : parles-en d’abord à un médecin. {ALCOHOL_HELPLINE.label} : {ALCOHOL_HELPLINE.phone} ({ALCOHOL_HELPLINE.hours}).
-          </p>
         </div>
       )}
 
@@ -314,7 +310,7 @@ export default function Onboarding({ todayKey, onSign }) {
         <div className="pc-step" key="why">
           <p className="pc-eyebrow">Ton pourquoi</p>
           <h2 className="pc-display">Pourquoi tu fais ce pacte ?</h2>
-          <p className="pc-soft-text">Il réapparaîtra quand une envie montera. Écris-le avec tes mots.</p>
+          <p className="pc-soft-text">Il te reviendra les jours où c’est plus dur. Écris-le avec tes mots.</p>
           <textarea className="pc-input area" rows={4} value={why} onChange={(e) => setWhy(e.target.value)} placeholder="Parce que je veux…" maxLength={400} />
           <div className="pc-suggest">
             {WHY_SUGGESTIONS.map((s) => (

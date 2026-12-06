@@ -169,8 +169,8 @@
 }
 
 .pc-arc.pending.avoid {
-  opacity: 0.4;
-  animation: pc-breathe 3.4s ease-in-out infinite;
+  /* Tenu tant qu'aucun écart n'est déclaré : discret, sans animation, jusqu'à confirmation */
+  opacity: 0.3;
 }
 
 .pc-arc.missed {
@@ -463,11 +463,6 @@
   color: color-mix(in srgb, var(--c) 75%, white);
 }
 
-.pc-foot-hint {
-  font-size: 0.7rem;
-  color: var(--text-tertiary);
-}
-
 .pc-twice {
   font-size: 0.7rem;
   font-weight: 700;
@@ -507,41 +502,7 @@
   background: rgba(255, 255, 255, 0.06);
 }
 
-/* ── Surfer la vague, sceller ── */
-.pc-sos {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.55rem;
-  padding: 0.95rem 1rem;
-  border-radius: 18px;
-  border: 1px solid rgba(100, 210, 255, 0.2);
-  background: linear-gradient(135deg, #0a2638 0%, #0c1a31 55%, #15143a 100%);
-  color: #b9e6fb;
-  font-size: 0.95rem;
-  cursor: pointer;
-}
-
-.pc-sos strong {
-  color: #fff;
-  font-weight: 650;
-}
-
-.pc-sos-wave {
-  position: absolute;
-  z-index: -1;
-  left: -20%;
-  right: -20%;
-  bottom: -70%;
-  height: 130%;
-  border-radius: 45%;
-  background: radial-gradient(60% 50% at 50% 100%, rgba(100, 210, 255, 0.28), transparent 70%);
-  animation: pc-swell 5.5s ease-in-out infinite;
-}
-
+/* ── Sceller ── */
 .pc-seal-cta {
   display: flex;
   flex-wrap: wrap;
@@ -629,105 +590,10 @@
   color: color-mix(in srgb, var(--pc-gold-hi) 65%, transparent);
 }
 
-/* ── Soirées à risque ── */
-.pc-risk {
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
-  padding: 0.95rem;
-  border-radius: 20px;
-  border: 1px solid rgba(255, 55, 95, 0.22);
-  background: linear-gradient(135deg, #2a1424 0%, #1a1222 100%);
-}
-
-.pc-risk-head {
-  display: flex;
-  align-items: center;
-  gap: 0.7rem;
-}
-
-.pc-risk-head > span:last-child {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.pc-risk-head small {
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: #ff8fa8;
-}
-
-.pc-risk-head strong {
-  font-family: var(--pc-serif);
-  font-size: 1.08rem;
-  font-weight: 600;
-}
-
-.pc-risk-icon {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  flex-shrink: 0;
-  border-radius: 13px;
-  color: #ff8fa8;
-  background: rgba(255, 55, 95, 0.14);
-}
-
-.pc-risk-plan {
-  font-size: 0.88rem;
-  line-height: 1.4;
-  color: var(--text-primary);
-}
-
-.pc-risk-plan em,
 .pc-anchor em,
 .pc-charter-plans em {
   font-style: normal;
   font-weight: 700;
-  color: var(--pc-gold);
-}
-
-.pc-risk-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-
-.pc-chip-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 0.45rem 0.75rem;
-  border-radius: 99px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text-primary);
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.pc-chip-btn.on {
-  border-color: color-mix(in srgb, var(--success) 55%, transparent);
-  background: var(--success-soft);
-  color: var(--success);
-}
-
-.pc-chip-btn.ghost {
-  background: none;
-  color: var(--text-tertiary);
-}
-
-.pc-risk-done {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0 0.3rem;
-  font-size: 0.85rem;
   color: var(--pc-gold);
 }
 
@@ -1542,21 +1408,6 @@ button.pc-tile:active {
   text-align: center;
 }
 
-.pc-help {
-  font-size: 0.74rem;
-  line-height: 1.45;
-  color: var(--text-tertiary);
-}
-
-.pc-help a {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.2rem;
-  color: var(--accent);
-  white-space: nowrap;
-  text-decoration: none;
-}
-
 .pc-choice-row,
 .pc-add-row,
 .pc-suggest {
@@ -2265,15 +2116,6 @@ button.pc-tile:active {
   color: var(--pc-gold);
 }
 
-.pc-unlock.body {
-  border-color: rgba(191, 90, 242, 0.3);
-  background: rgba(191, 90, 242, 0.08);
-}
-
-.pc-unlock.body .pc-unlock-kicker {
-  color: #d9a3f7;
-}
-
 .pc-unlock.trophy {
   flex-direction: row;
   align-items: center;
@@ -2284,14 +2126,6 @@ button.pc-tile:active {
 .pc-unlock.trophy > span:last-child {
   display: flex;
   flex-direction: column;
-}
-
-.pc-unlock.risk {
-  border-color: rgba(255, 55, 95, 0.25);
-}
-
-.pc-unlock.risk .pc-unlock-kicker {
-  color: #ff8fa8;
 }
 
 .pc-unlock.capsule {
@@ -3171,11 +3005,6 @@ button.pc-tile:active {
   }
 }
 
-@keyframes pc-breathe {
-  0%, 100% { opacity: 0.28; }
-  50% { opacity: 0.62; }
-}
-
 @keyframes pc-pop {
   0% { transform: scale(0.6); }
   60% { transform: scale(1.12); }
@@ -3200,11 +3029,6 @@ button.pc-tile:active {
 @keyframes pc-step-in {
   from { opacity: 0; transform: translateY(14px); }
   to { opacity: 1; transform: none; }
-}
-
-@keyframes pc-swell {
-  0%, 100% { transform: translateY(0) scaleX(1); }
-  50% { transform: translateY(-14%) scaleX(1.08); }
 }
 
 @keyframes pc-shimmer {

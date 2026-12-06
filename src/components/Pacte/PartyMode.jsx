@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { CupSoda, Minus, MoonStar, PartyPopper, Plus, ScrollText, Waves, X } from 'lucide-react';
+import { CupSoda, Minus, MoonStar, PartyPopper, Plus, ScrollText, X } from 'lucide-react';
 import { REFUSALS } from '../../data/pacte';
 import { hour } from './format';
 
 // Mode soirée : ton plan, des phrases prêtes pour refuser un verre, un compteur de
 // softs, et un bouton pour dire en rentrant que la soirée est tenue.
-export default function PartyMode({ event, plans, softs, held, onSofts, onHeld, onSos, onClose }) {
+export default function PartyMode({ event, plans, softs, held, onSofts, onHeld, onClose }) {
   const [big, setBig] = useState(null);
   const [celebrate, setCelebrate] = useState(false);
 
@@ -92,9 +92,6 @@ export default function PartyMode({ event, plans, softs, held, onSofts, onHeld, 
               ))}
             </div>
 
-            <button type="button" className="pc-btn soft" onClick={onSos}>
-              <Waves size={16} /> Une envie ? Surfe la vague
-            </button>
             <button
               type="button"
               className="pc-btn gold big"

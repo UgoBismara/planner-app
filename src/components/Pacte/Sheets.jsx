@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Check, Minus, PartyPopper, Phone, Plus, Waves, X } from 'lucide-react';
+import { Check, Minus, PartyPopper, Plus, Waves, X } from 'lucide-react';
 import { PillarIcon, MoodIcon } from './icons';
-import { MEAL_SLOTS, MOODS, REPAIR_DAYS, ALCOHOL_HELPLINE, pillarState } from '../../data/pacte';
+import { MEAL_SLOTS, MOODS, REPAIR_DAYS, pillarState } from '../../data/pacte';
 import { longDate, shortDate, dayMonth, cap } from './format';
 
 // ── Panneau qui monte du bas (centré sur ordinateur) ─────────────
@@ -128,7 +128,10 @@ export function MoodPicker({ value, onChange }) {
   );
 }
 
-// ── Pilier « zéro » : confirmer, déclarer un écart, surfer une envie ──
+// ── Pilier « zéro » : confirmer, déclarer un écart ───────────────
+// Zéro alcool reste un pilier comme les autres : le mode soirée (phrases pour refuser un
+// verre) est proposé, pas de vague ni de numéro d'aide. La vague sert aux autres piliers
+// « zéro » (grignotage, tabac).
 export function AvoidSheet({ pillar, value, days, best, onSet, onSos, onParty, onClose }) {
   const [confirmSlip, setConfirmSlip] = useState(false);
   const isAlcohol = pillar.preset === 'alcohol';
@@ -157,12 +160,13 @@ export function AvoidSheet({ pillar, value, days, best, onSet, onSos, onParty, o
                 {value === 'ok' ? 'Confirmé pour aujourd’hui' : `Je confirme : ${pillar.label.toLowerCase()} aujourd’hui`}
               </button>
               <div className="pc-sheet-actions">
-                <button type="button" className="pc-btn soft" onClick={onSos}>
-                  <Waves size={16} /> Une envie ? Surfe la vague
-                </button>
-                {isAlcohol && (
+                {isAlcohol ? (
                   <button type="button" className="pc-btn soft" onClick={onParty}>
                     <PartyPopper size={16} /> Je sors : mode soirée
+                  </button>
+                ) : (
+                  <button type="button" className="pc-btn soft" onClick={onSos}>
+                    <Waves size={16} /> Une envie ? Surfe la vague
                   </button>
                 )}
               </div>
@@ -171,21 +175,12 @@ export function AvoidSheet({ pillar, value, days, best, onSet, onSos, onParty, o
               </button>
             </>
           )}
-          {isAlcohol && (
-            <p className="pc-help">
-              Besoin d’en parler ? {ALCOHOL_HELPLINE.label} :{' '}
-              <a href={`tel:${ALCOHOL_HELPLINE.tel}`}>
-                <Phone size={12} /> {ALCOHOL_HELPLINE.phone}
-              </a>{' '}
-              ({ALCOHOL_HELPLINE.hours}).
-            </p>
-          )}
         </>
       ) : (
         <>
-          <p className="pc-soft-text big">Ça arrive. Ce n’est pas un échec, c’est une information.</p>
+          <p className="pc-soft-text big">Déclarer un écart aujourd’hui ?</p>
           <p className="pc-soft-text">
-            Le compteur repart, mais tes jours tenus restent dans ta tapisserie. L’écart y laisse une fissure, que {REPAIR_DAYS} jours tenus transformeront en or.
+            Le jour compte comme raté pour ce pilier, rien de plus : tes jours tenus restent dans ta tapisserie, et la fissure passe en or après {REPAIR_DAYS} jours tenus.
           </p>
           <div className="pc-sheet-actions">
             <button type="button" className="pc-btn danger-soft" onClick={() => onSet('slip')}>
