@@ -320,8 +320,8 @@ export default function NutritionGoal() {
       .filter(({ mealsKey }) => mealsKey !== currentMealsKey)
       .map(({ mealsKey, year, week }) => {
         let foodLog = {}, waterLog = {};
-        try { foodLog  = JSON.parse(localStorage.getItem(`planner_food_log_${mealsKey}`) || '{}'); } catch {}
-        try { waterLog = JSON.parse(localStorage.getItem(`planner_water_${mealsKey}`)    || '{}'); } catch {}
+        try { foodLog  = JSON.parse(localStorage.getItem(`planner_food_log_${mealsKey}`) || '{}'); } catch { /* données illisibles : semaine vide */ }
+        try { waterLog = JSON.parse(localStorage.getItem(`planner_water_${mealsKey}`)    || '{}'); } catch { /* données illisibles : semaine vide */ }
 
         const days = Array.from({ length: 7 }, (_, i) => computeDayChecks(foodLog, waterLog, i, targets));
         const daysWithData = days.filter((d) => d.hasFood || d.water > 0).length;

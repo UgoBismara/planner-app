@@ -358,7 +358,6 @@ function computeLayout(timedEvents) {
 const MIN_WEEK_MONDAY = new Date("2026-03-16T00:00:00");
 const MIN_WEEK_STR = MIN_WEEK_MONDAY.toISOString().split("T")[0];
 
-// eslint-disable-next-line no-unused-vars
 function MobileMonthView({
   year,
   month,
@@ -371,7 +370,6 @@ function MobileMonthView({
   onGoToDay,
   onAddEvent,
   onToggleDone,
-  refreshKey,
 }) {
   const todayStr = new Date().toISOString().split("T")[0];
   const DOW_LABELS = ["L", "M", "M", "J", "V", "S", "D"];
