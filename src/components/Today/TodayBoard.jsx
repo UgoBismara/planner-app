@@ -21,7 +21,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import { useLocalStorage } from '../../hooks/useLocalStorage';
+import { useLocalStorage, writeStoredValue } from '../../hooks/useLocalStorage';
 import {
   TODAY_KEY,
   AREAS,
@@ -149,13 +149,20 @@ export default function TodayBoard() {
   // Chaque jour : ménage des vieilles tâches et pose des tâches récurrentes du jour
   // (celles du taff seulement si la Semaine a du taff ce jour-là).
   // On n'écrit que s'il y a quelque chose à changer.
+  // Le calcul part de la version du serveur, pas de la copie locale : un onglet resté
+  // ouvert plusieurs jours (ou l'appli en localhost) écrasait sinon toute la liste avec
+  // sa vieille copie au passage du jour. Hors ligne, on réessaie à la minute suivante.
   const dailyRefresh = (s) =>
     ensureRecurring({ ...s, tasks: pruneTasks(s.tasks, todayKey) }, todayKey, { workDay: Boolean(workToday) });
+  const needsRefresh = (s) => {
+    const next = dailyRefresh(s);
+    return next.tasks.length !== s.tasks.length || next.recurringGen !== s.recurringGen ? next : null;
+  };
   useEffect(() => {
-    const next = dailyRefresh(state);
-    if (next.tasks.length !== state.tasks.length || next.recurringGen !== state.recurringGen) update(dailyRefresh);
+    if (!needsRefresh(state)) return;
+    writeStoredValue(TODAY_KEY, (base) => needsRefresh(normalizeState(base)), { fromServer: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [todayKey, recurring.length, Boolean(workToday)]);
+  }, [todayKey, recurring.length, Boolean(workToday), nowMin]);
 
   // Les objectifs n'entrent dans la journée que si on les y ajoute
   const picked = goalPicks[todayKey] ?? [];

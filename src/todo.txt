@@ -32,7 +32,9 @@ Technique :
 - analyze-label : aucune gestion d'erreur, une panne API renvoie une 500 muette
 - analyze-label tourne encore sur Anthropic (crédit à sec) : même bascule Gemini possible
 - Proxy /api dans vite.config pour tester les endpoints sans vercel dev
-- Lint : refreshKey inutilisé dans WeekPlanner, blocs catch vides (useLocalStorage, NutritionGoal)
+- Synchro : une modification faite à la main sur une vue périmée (onglet qui se réveille après des jours, avant que le cloud ait répondu) écrase encore tout le document : comparer à la version du cloud avant d’envoyer, ou fusionner tâche par tâche
+- Synchro : une modification écartée (le cloud avait changé ailleurs) reste dans localStorage sous planner_conflict:<clé>, sans rien dans l’appli pour la voir ou la reprendre
+- Trois serveurs de dev (ports 5173, 5174, 5175) tournaient depuis le 2-4 décembre : leurs onglets ont leur propre stockage et ont écrasé la liste Aujourd’hui le 7/12, les arrêter et fermer les onglets localhost
 - Code mort : FoodLogModal.jsx et data/foods.js ne sont plus importés, styles .meal-cell orphelins
 - IdeasPanel.jsx/.css (encart Idées retiré de la Semaine) ne sont plus utilisés nulle part
 

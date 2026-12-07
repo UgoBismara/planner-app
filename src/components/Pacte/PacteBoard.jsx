@@ -12,7 +12,7 @@ import {
   Sparkles,
   Grid3x3,
 } from 'lucide-react';
-import { useLocalStorage } from '../../hooks/useLocalStorage';
+import { useLocalStorage, writeStoredValue } from '../../hooks/useLocalStorage';
 import {
   PACTE_KEY,
   BODY_MILESTONES,
@@ -258,8 +258,19 @@ export default function PacteBoard() {
     if (yesterdayKey >= s.signedOn) n = applyAutoSport(n, yesterdayKey, ySport);
     return n;
   };
+  // Écriture automatique : calculée sur la version du serveur, jamais sur une copie
+  // locale peut-être vieille de plusieurs jours (voir writeStoredValue)
   useEffect(() => {
-    if (sync(state) !== state) update(sync);
+    if (sync(state) === state) return;
+    writeStoredValue(
+      PACTE_KEY,
+      (base) => {
+        const s = normalizePacte(base);
+        const n = sync(s);
+        return n !== s ? n : null;
+      },
+      { fromServer: true },
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [todayKey, todaySport, ySport, state.signedOn]);
 
