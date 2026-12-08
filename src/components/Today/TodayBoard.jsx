@@ -357,6 +357,14 @@ export default function TodayBoard() {
       goalBoss: task && !task.boss && task.date ? { ...s.goalBoss, [task.date]: null } : s.goalBoss,
     }));
   };
+  // Une tâche restée d'avant, faite entre-temps : elle est cochée et rangée dans
+  // les faites d'aujourd'hui, d'où on peut la décocher
+  const completeOverdue = (id) =>
+    setTasks((list) =>
+      list.map((t) =>
+        t.id === id ? { ...t, date: todayKey, done: true, doneAt: new Date().toISOString(), boss: false, rank: null } : t,
+      ),
+    );
   // Ramène ce qui a de la place ; le reste attend dans « Restées d'avant »
   const bringAllOverdue = () => {
     const goalsToday = dayTasks.filter((t) => t.isGoal);
@@ -720,6 +728,7 @@ export default function TodayBoard() {
           </button>
           {overdue.map((t) => (
             <div key={t.id} className="td-mini-row">
+              <button className="td-check" onClick={() => completeOverdue(t.id)} aria-label="Marquer faite" />
               <span className={`td-area-dot ${areaOf(t)}`} />
               <span className="td-mini-text">{t.text}</span>
               <button className="td-small-btn" disabled={!canMove(t, todayKey)} onClick={() => move(t.id, todayKey)}>
