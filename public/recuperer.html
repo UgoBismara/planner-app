@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Récupérer ma liste</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --card: #ffffff; --ink: #1d1d22; --soft: #6b6b76; --line: #e3e1dc;
+    --accent: #3d5afe; --ok: #1b8a4b; --warn: #b25b00; --bad: #c62828;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #15151c; --card: #1f1f29; --ink: #ececf1; --soft: #9a9aa8; --line: #33333f;
+      --accent: #8c9eff; --ok: #5fd38d; --warn: #ffb74d; --bad: #ef7070; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 28px 16px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 0 0 10px; }
+  p { margin: 0 0 10px; }
+  .soft { color: var(--soft); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-top: 16px; }
+  code { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; font-size: 13px; word-break: break-all; }
+  ol { margin: 0; padding-left: 20px; }
+  li { margin-bottom: 6px; }
+  button, .btn { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 8px 14px; cursor: pointer; text-decoration: none; display: inline-block; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .version { display: block; width: 100%; text-align: left; margin-top: 8px; }
+  .version.best { border-color: var(--accent); }
+  .version.selected { outline: 2px solid var(--accent); }
+  .tag { font-size: 12px; border-radius: 99px; padding: 1px 8px; border: 1px solid var(--line); margin-left: 6px; }
+  .tag.ok { color: var(--ok); border-color: currentColor; }
+  ul.tasks { margin: 6px 0 0; padding-left: 18px; }
+  ul.tasks li { margin: 2px 0; }
+  .plus { color: var(--ok); }
+  .minus { color: var(--bad); }
+  .msg { margin-top: 12px; font-weight: 600; }
+  .msg.ok { color: var(--ok); } .msg.bad { color: var(--bad); } .msg.warn { color: var(--warn); }
+  details summary { cursor: pointer; color: var(--soft); margin-top: 8px; }
+  input[type=file] { max-width: 100%; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Récupérer ma liste Aujourd’hui</h1>
+  <p class="soft">La page lit les fichiers de stockage de Chrome ou d’Edge sur cet ordinateur, y compris les anciennes versions qu’ils gardent encore. Rien n’est envoyé ailleurs : seule la version que tu choisis repart dans le cloud.</p>
+
+  <div class="card">
+    <h2>1. Choisir le dossier de stockage du navigateur</h2>
+    <ol>
+      <li>Ouvre cette page dans une <b>fenêtre de navigation privée</b> (Ctrl+Maj+N). Ne rouvre pas l’appli entre-temps.</li>
+      <li>Le dossier se trouve ici pour Chrome :<br><code>%LOCALAPPDATA%\Google\Chrome\User Data\Default\Local Storage\leveldb</code><br>
+        et ici pour Edge :<br><code>%LOCALAPPDATA%\Microsoft\Edge\User Data\Default\Local Storage\leveldb</code></li>
+      <li>Si tu utilises un autre profil, remplace <code>Default</code> par le nom affiché dans <code>chrome://version</code>, à la ligne « Chemin d’accès au profil ».</li>
+      <li>Dans la fenêtre de sélection, colle le chemin dans la barre d’adresse, puis choisis le dossier entier (ou sélectionne tous ses fichiers avec Ctrl+A).</li>
+    </ol>
+    <div class="row" style="margin-top:12px">
+      <label class="btn">Choisir le dossier<input id="dir" type="file" webkitdirectory multiple hidden></label>
+      <label class="btn">ou choisir les fichiers<input id="files" type="file" multiple hidden></label>
+    </div>
+    <p id="readStatus" class="soft" style="margin-top:10px"></p>
+  </div>
+
+  <div class="card" id="cloudCard">
+    <h2>Dans le cloud en ce moment</h2>
+    <p id="cloudStatus" class="soft">Lecture…</p>
+  </div>
+
+  <div class="card" id="versionsCard" hidden>
+    <h2>2. Versions retrouvées</h2>
+    <p class="soft">Celle qui contient le plus de tâches nouvelles (absentes du cloud et plus récentes que lui) passe en premier.</p>
+    <div id="versions"></div>
+  </div>
+
+  <div class="card" id="previewCard" hidden>
+    <h2>3. Ce qui va changer</h2>
+    <div id="preview"></div>
+    <div class="row" style="margin-top:14px">
+      <button id="restore" class="primary">Remettre cette version dans le cloud</button>
+      <a id="download" class="btn" download>Télécharger cette version</a>
+    </div>
+    <p class="soft" style="margin-top:8px">Avant d’écrire, la version actuelle du cloud est sauvegardée à part. Les tâches ajoutées après cette version sont gardées.</p>
+    <p id="restoreMsg" class="msg"></p>
+  </div>
+</main>
+
+<script>
+'use strict';
+// ── Réglages du cloud (les mêmes que l'appli) ─────────────────────────
+const PROJECT = 'planner-app-83b8b';
+const API_KEY = 'AIzaSyAXdi1h53I67xY4EZ0oHKtI6wtmoXR6hM8';
+const KEY = 'planner_today';
+const ORIGIN = 'https://planner-app-eta-six.vercel.app';
+const DOCS = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/planner`;
+
+// ── Lecture des fichiers LevelDB (Local Storage de Chromium) ───────────
+function varint(buf, pos) {
+  let result = 0, mul = 1;
+  for (;;) {
+    const b = buf[pos++];
+    result += (b & 0x7f) * mul;
+    if (!(b & 0x80)) return [result, pos];
+    mul *= 128;
+  }
+}
+
+function snappy(data) {
+  let [len, pos] = varint(data, 0);
+  const out = new Uint8Array(len);
+  let o = 0;
+  while (pos < data.length) {
+    const tag = data[pos++];
+    const type = tag & 3;
+    if (type === 0) {
+      let ln = tag >> 2;
+      if (ln >= 60) {
+        const nb = ln - 59;
+        ln = 0;
+        for (let i = 0; i < nb; i++) ln += data[pos + i] * 2 ** (8 * i);
+        pos += nb;
+      }
+      ln += 1;
+      out.set(data.subarray(pos, pos + ln), o);
+      o += ln;
+      pos += ln;
+      continue;
+    }
+    let ln, off;
+    if (type === 1) { ln = ((tag >> 2) & 7) + 4; off = ((tag >> 5) << 8) | data[pos++]; }
+    else if (type === 2) { ln = (tag >> 2) + 1; off = data[pos] | (data[pos + 1] << 8); pos += 2; }
+    else { ln = (tag >> 2) + 1; off = (data[pos] | (data[pos + 1] << 8) | (data[pos + 2] << 16)) + data[pos + 3] * 2 ** 24; pos += 4; }
+    for (let i = 0; i < ln; i++) { out[o] = out[o - off]; o++; }
+  }
+  return out;
+}
+
+function readBlock(data, off, size) {
+  const raw = data.subarray(off, off + size);
+  return data[off + size] === 1 ? snappy(raw) : raw;
+}
+
+function* blockEntries(block) {
+  const view = new DataView(block.buffer, block.byteOffset, block.byteLength);
+  const restarts = view.getUint32(block.length - 4, true);
+  const end = block.length - 4 - 4 * restarts;
+  let pos = 0;
+  let key = new Uint8Array(0);
+  while (pos < end) {
+    let shared, nonShared, vlen;
+    [shared, pos] = varint(block, pos);
+    [nonShared, pos] = varint(block, pos);
+    [vlen, pos] = varint(block, pos);
+    const next = new Uint8Array(shared + nonShared);
+    next.set(key.subarray(0, shared));
+    next.set(block.subarray(pos, pos + nonShared), shared);
+    key = next;
+    pos += nonShared;
+    yield [key, block.subarray(pos, pos + vlen)];
+    pos += vlen;
+  }
+}
+
+function handle(buf, pos) {
+  let off, size;
+  [off, pos] = varint(buf, pos);
+  [size, pos] = varint(buf, pos);
+  return [off, size, pos];
+}
+
+function* tableEntries(data) {
+  const footer = data.subarray(data.length - 48);
+  let [, , p] = handle(footer, 0);
+  const [idxOff, idxSize] = handle(footer, p);
+  for (const [, v] of blockEntries(readBlock(data, idxOff, idxSize))) {
+    const [off, size] = handle(v, 0);
+    let block;
+    try { block = readBlock(data, off, size); } catch { continue; }
+    for (const [ik, val] of blockEntries(block)) {
+      const kind = ik[ik.length - 8];
+      yield [ik.subarray(0, ik.length - 8), kind, val];
+    }
+  }
+}
+
+function* logEntries(data) {
+  const BLOCK = 32768;
+  let pos = 0;
+  let parts = [];
+  while (pos + 7 <= data.length) {
+    const left = BLOCK - (pos % BLOCK);
+    if (left < 7) { pos += left; continue; }
+    const length = data[pos + 4] | (data[pos + 5] << 8);
+    const type = data[pos + 6];
+    const chunk = data.subarray(pos + 7, pos + 7 + length);
+    pos += 7 + length;
+    if (type === 1) parts = [chunk];
+    else if (type === 2) { parts = [chunk]; continue; }
+    else if (type === 3) { parts.push(chunk); continue; }
+    else if (type === 4) parts.push(chunk);
+    else continue;
+    const total = parts.reduce((n, c) => n + c.length, 0);
+    const rec = new Uint8Array(total);
+    let o = 0;
+    for (const c of parts) { rec.set(c, o); o += c.length; }
+    parts = [];
+    try {
+      const count = new DataView(rec.buffer).getUint32(8, true);
+      let q = 12;
+      for (let i = 0; i < count; i++) {
+        const kind = rec[q++];
+        let kl, vl;
+        [kl, q] = varint(rec, q);
+        const k = rec.subarray(q, q + kl);
+        q += kl;
+        let v = new Uint8Array(0);
+        if (kind === 1) { [vl, q] = varint(rec, q); v = rec.subarray(q, q + vl); q += vl; }
+        yield [k, kind, v];
+      }
+    } catch { /* enregistrement abîmé : on passe au suivant */ }
+  }
+}
+
+const latin1 = new TextDecoder('latin1');
+const utf16 = new TextDecoder('utf-16le');
+
+// Clé Local Storage : "_" + origine + \0 + (\1 latin1 | \0 utf-16) + nom
+function parseKey(k) {
+  const zero = k.indexOf(0);
+  if (k[0] !== 0x5f || zero < 0) return null;
+  const origin = latin1.decode(k.subarray(1, zero));
+  const enc = k[zero + 1];
+  const nameBytes = k.subarray(zero + 2);
+  const name = enc === 0 ? utf16.decode(nameBytes) : latin1.decode(nameBytes);
+  return { origin, name };
+}
+
+function decodeValue(v) {
+  if (!v.length) return null;
+  if (v[0] === 0) return utf16.decode(v.subarray(1));
+  if (v[0] === 1) return latin1.decode(v.subarray(1));
+  return null;
+}
+
+// ── Résumés et fusion ─────────────────────────────────────────────────
+const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+function latestStamp(obj) {
+  let best = '';
+  const walk = (x) => {
+    if (typeof x === 'string') { if (STAMP.test(x) && x > best) best = x; }
+    else if (x && typeof x === 'object') Object.values(x).forEach(walk);
+  };
+  walk(obj);
+  return best;
+}
+const tasksOf = (s) => (Array.isArray(s?.tasks) ? s.tasks : []);
+// Dernière action de la personne (pas la pose automatique des récurrentes, qui date
+// l'écrasement lui-même)
+function activity(s) {
+  let best = '';
+  const up = (x) => { if (typeof x === 'string' && STAMP.test(x) && x > best) best = x; };
+  tasksOf(s).forEach((t) => { if (!t.recurringId) up(t.createdAt); up(t.doneAt); });
+  Object.values(s?.reviews || {}).forEach((r) => up(r?.at));
+  return best;
+}
+const fmt = (iso) => (iso ? new Date(iso).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—');
+const dayLabel = (d) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' }) : 'à planifier');
+
+// Version retrouvée R + version du cloud C. R l'emporte, sauf ce qui a été fait dans le
+// cloud après R : tâches créées ou cochées depuis, entrées de jours que R ne connaît pas.
+// Une tâche du cloud absente de R et plus ancienne que R a été supprimée sur l'appareil.
+function merge(R, C) {
+  const since = latestStamp(R);
+  const inR = new Set(tasksOf(R).map((t) => t.id));
+  const cById = new Map(tasksOf(C).map((t) => [t.id, t]));
+  const tasks = tasksOf(R).map((t) => {
+    const c = cById.get(t.id);
+    return c && (c.doneAt || '') > since ? c : t;
+  });
+  tasksOf(C).forEach((t) => { if (!inR.has(t.id) && (t.createdAt || '') > since) tasks.push(t); });
+  const out = { ...(C || {}), ...R, tasks };
+  for (const k of ['reviews', 'goalPicks', 'prepared', 'goalBoss']) out[k] = { ...(C?.[k] || {}), ...(R[k] || {}) };
+  out.settings = { ...(C?.settings || {}), ...(R.settings || {}) };
+  const gen = { ...(C?.recurringGen || {}) };
+  Object.entries(R.recurringGen || {}).forEach(([d, ids]) => { gen[d] = [...new Set([...(gen[d] || []), ...ids])]; });
+  out.recurringGen = gen;
+  const rec = new Map((C?.recurring || []).map((r) => [r.id, r]));
+  (R.recurring || []).forEach((r) => rec.set(r.id, r));
+  out.recurring = [...rec.values()];
+  return out;
+}
+
+const taskLine = (t) => `${t.done ? '✓ ' : ''}${t.text || '(sans titre)'} — ${dayLabel(t.date)}${t.area ? ` · ${t.area}` : ''}`;
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+// ── Cloud (API REST de Firestore) ─────────────────────────────────────
+let cloud = null; // { raw, state, updateTime } ou { missing: true }
+async function loadCloud() {
+  const status = document.getElementById('cloudStatus');
+  try {
+    const res = await fetch(`${DOCS}/${KEY}?key=${API_KEY}`);
+    if (res.status === 404) { cloud = { missing: true, state: { tasks: [] } }; status.textContent = 'Aucune liste dans le cloud.'; return; }
+    const doc = await res.json();
+    if (doc.error) throw new Error(doc.error.message);
+    const raw = doc.fields.v.stringValue;
+    cloud = { raw, state: JSON.parse(raw), updateTime: doc.updateTime };
+    status.textContent = `${tasksOf(cloud.state).length} tâches, enregistrées le ${fmt(doc.updateTime)}.`;
+  } catch (e) {
+    cloud = null;
+    status.textContent = `Lecture impossible (${e.message}). Vérifie la connexion puis recharge la page.`;
+  }
+}
+
+async function patchDoc(key, raw, precondition) {
+  const params = new URLSearchParams({ key: API_KEY });
+  if (precondition) params.set('currentDocument.updateTime', precondition);
+  const res = await fetch(`${DOCS}/${key}?${params}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: { v: { stringValue: raw } } }),
+  });
+  const doc = await res.json();
+  if (doc.error) throw Object.assign(new Error(doc.error.message), { status: doc.error.status });
+  return doc;
+}
+
+// ── Écran ─────────────────────────────────────────────────────────────
+let versions = [];
+let chosen = null;
+
+async function readFiles(fileList) {
+  const status = document.getElementById('readStatus');
+  const files = [...fileList].filter((f) => /\.(ldb|log)$/i.test(f.name));
+  if (!files.length) { status.textContent = 'Aucun fichier .ldb ou .log dans la sélection : vérifie le dossier.'; return; }
+  status.textContent = `Lecture de ${files.length} fichiers…`;
+  const found = new Map(); // texte -> version
+  let unreadable = 0;
+  for (const f of files) {
+    let data;
+    try { data = new Uint8Array(await f.arrayBuffer()); } catch { unreadable++; continue; }
+    try {
+      const entries = /\.log$/i.test(f.name) ? logEntries(data) : tableEntries(data);
+      for (const [k, kind, v] of entries) {
+        if (kind !== 1) continue;
+        const key = parseKey(k);
+        if (!key || key.name !== KEY) continue;
+        const text = decodeValue(v);
+        if (!text || found.has(text)) continue;
+        let state;
+        try { state = JSON.parse(text); } catch { continue; }
+        found.set(text, { text, state, origin: key.origin, file: f.name });
+      }
+    } catch { unreadable++; }
+  }
+  versions = [...found.values()];
+  status.textContent = `${files.length} fichiers lus${unreadable ? ` (${unreadable} illisibles, sans importance)` : ''} : ${versions.length} version${versions.length > 1 ? 's' : ''} de la liste trouvée${versions.length > 1 ? 's' : ''}.`;
+  renderVersions();
+}
+
+// Tâches nouvelles : absentes du cloud ET créées après le dernier point commun entre la
+// version et le cloud (la tâche partagée la plus récente). Une vieille version contient
+// aussi des tâches supprimées depuis : plus anciennes que ce point, elles ne comptent pas.
+// Ce qui a été ajouté dans le cloud après l'écrasement ne déplace pas ce point.
+// Une version plus ancienne que le cloud (le cloud a coché ou créé ses tâches communes
+// après sa dernière activité) n'apporte rien, même si elle contient des tâches absentes.
+function score(v) {
+  const cloudTasks = new Map(tasksOf(cloud?.state).map((t) => [t.id, t]));
+  let common = '';
+  let cloudSide = '';
+  tasksOf(v.state).forEach((t) => {
+    const c = cloudTasks.get(t.id);
+    if (!c) return;
+    if (!t.recurringId && (t.createdAt || '') > common) common = t.createdAt;
+    [c.recurringId ? '' : c.createdAt, c.doneAt].forEach((x) => { if (x && x > cloudSide) cloudSide = x; });
+  });
+  const latest = activity(v.state);
+  const fresh = latest > cloudSide
+    ? tasksOf(v.state).filter((t) => !cloudTasks.has(t.id) && (t.createdAt || '') > common)
+    : [];
+  return { fresh, latest };
+}
+
+function renderVersions() {
+  const box = document.getElementById('versions');
+  document.getElementById('versionsCard').hidden = false;
+  document.getElementById('previewCard').hidden = true;
+  box.innerHTML = '';
+  if (!versions.length) { box.innerHTML = '<p>Aucune version trouvée dans ces fichiers. Essaie le dossier d’un autre profil ou d’Edge.</p>'; return; }
+  const scored = versions.map((v) => ({ v, ...score(v) }))
+    .sort((a, b) => b.fresh.length - a.fresh.length || b.latest.localeCompare(a.latest));
+  if (!scored[0].fresh.length) {
+    box.insertAdjacentHTML('beforeend', '<p><b>Aucune version ne contient de tâche plus récente que le cloud.</b> Essaie le dossier d’un autre profil ou d’Edge. Tu peux quand même ouvrir une version pour la comparer.</p>');
+  }
+  scored.forEach(({ v, fresh, latest }, i) => {
+    const b = document.createElement('button');
+    b.className = 'version' + (i === 0 && fresh.length ? ' best' : '');
+    const site = v.origin === ORIGIN ? 'appli en ligne' : v.origin;
+    b.innerHTML = `<b>Dernière activité : ${esc(fmt(latest))}</b>
+      <span class="tag">${tasksOf(v.state).length} tâches</span>
+      ${fresh.length ? `<span class="tag ok">+${fresh.length} nouvelle${fresh.length > 1 ? 's' : ''}</span>` : '<span class="tag">rien de nouveau</span>'}
+      <br><span class="soft">${esc(site)}</span>`;
+    b.onclick = () => choose(v, b);
+    box.appendChild(b);
+    if (i === 0 && fresh.length) choose(v, b);
+  });
+}
+
+function choose(v, button) {
+  chosen = v;
+  document.querySelectorAll('.version').forEach((el) => el.classList.toggle('selected', el === button));
+  renderPreview();
+}
+
+function renderPreview() {
+  const card = document.getElementById('previewCard');
+  const box = document.getElementById('preview');
+  const msg = document.getElementById('restoreMsg');
+  card.hidden = false;
+  msg.textContent = '';
+  msg.className = 'msg';
+  const blob = new Blob([chosen.text], { type: 'application/json' });
+  const link = document.getElementById('download');
+  link.href = URL.createObjectURL(blob);
+  link.download = `planner_today_${latestStamp(chosen.state).slice(0, 16).replace(/[:T]/g, '-')}.json`;
+  if (!cloud) { box.innerHTML = '<p>Le cloud n’a pas pu être lu : impossible de comparer. Tu peux quand même télécharger la version.</p>'; document.getElementById('restore').disabled = true; return; }
+  const merged = merge(chosen.state, cloud.state);
+  const before = new Map(tasksOf(cloud.state).map((t) => [t.id, t]));
+  const after = new Map(tasksOf(merged).map((t) => [t.id, t]));
+  const added = tasksOf(merged).filter((t) => !before.has(t.id));
+  const removed = tasksOf(cloud.state).filter((t) => !after.has(t.id));
+  const changed = tasksOf(merged).filter((t) => before.has(t.id) && JSON.stringify(before.get(t.id)) !== JSON.stringify(t));
+  const list = (arr, cls) => `<ul class="tasks ${cls}">${arr.map((t) => `<li>${esc(taskLine(t))}</li>`).join('')}</ul>`;
+  let html = added.length
+    ? `<p><b class="plus">${added.length} tâche${added.length > 1 ? 's' : ''} retrouvée${added.length > 1 ? 's' : ''}</b></p>${list(added, 'plus')}`
+    : '<p>Aucune tâche à retrouver avec cette version : le cloud a déjà tout.</p>';
+  if (changed.length) html += `<details><summary>${changed.length} tâche${changed.length > 1 ? 's' : ''} remise${changed.length > 1 ? 's' : ''} dans leur état de cette version (cochée, déplacée…)</summary>${list(changed, '')}</details>`;
+  if (removed.length) html += `<details><summary>${removed.length} tâche${removed.length > 1 ? 's' : ''} retirée${removed.length > 1 ? 's' : ''} (supprimée${removed.length > 1 ? 's' : ''} sur cet appareil)</summary>${list(removed, 'minus')}</details>`;
+  html += `<p class="soft" style="margin-top:10px">Résultat : ${tasksOf(merged).length} tâches.</p>`;
+  box.innerHTML = html;
+  document.getElementById('restore').disabled = !added.length && !changed.length && !removed.length;
+}
+
+async function restore() {
+  const btn = document.getElementById('restore');
+  const msg = document.getElementById('restoreMsg');
+  btn.disabled = true;
+  msg.className = 'msg';
+  msg.textContent = 'Écriture…';
+  try {
+    await loadCloud(); // la version la plus récente du cloud, juste avant d'écrire
+    if (!cloud) throw new Error('cloud illisible');
+    const merged = merge(chosen.state, cloud.state);
+    if (!cloud.missing) {
+      const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
+      await patchDoc(`${KEY}_sauvegarde_${stamp}`, cloud.raw);
+    }
+    await patchDoc(KEY, JSON.stringify(merged), cloud.missing ? null : cloud.updateTime);
+    msg.className = 'msg ok';
+    msg.textContent = `C’est fait : ${tasksOf(merged).length} tâches dans le cloud. Recharge l’appli sur tes appareils (ferme et rouvre les onglets restés ouverts).`;
+    await loadCloud();
+  } catch (e) {
+    msg.className = 'msg bad';
+    msg.textContent = e.status === 'FAILED_PRECONDITION'
+      ? 'Le cloud a changé pendant l’écriture : rien n’a été écrasé. Clique à nouveau pour recommencer avec la version à jour.'
+      : `Échec : ${e.message}. Rien n’a été modifié. Tu peux télécharger la version et l’envoyer.`;
+    if (cloud) renderPreview();
+    btn.disabled = false;
+  }
+}
+
+document.getElementById('dir').addEventListener('change', (e) => readFiles(e.target.files));
+document.getElementById('files').addEventListener('change', (e) => readFiles(e.target.files));
+document.getElementById('restore').addEventListener('click', restore);
+loadCloud().then(() => { if (versions.length) renderVersions(); });
+</script>
+</body>
+</html>
