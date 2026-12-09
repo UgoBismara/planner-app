@@ -2300,3 +2300,57 @@
 .td-boss-btn:active {
   transform: scale(0.9);
 }
+
+/* ── Jours précédents ── */
+.td-past-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.td-past-nav .td-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.td-past-date {
+  flex: 1;
+  text-align: center;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.td-past-date::first-letter {
+  text-transform: uppercase;
+}
+
+.td-past-mark {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  color: var(--bg-card);
+}
+
+.td-past-row.done .td-past-mark {
+  background: var(--success);
+  border-color: var(--success);
+}
+
+.td-past-boss {
+  flex-shrink: 0;
+  color: var(--td-boss);
+}
+
+.td-past-note {
+  margin: 0.2rem 0 0;
+  font-size: 0.82rem;
+  font-style: italic;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}

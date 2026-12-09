@@ -455,6 +455,29 @@ export function bossHistory(tasks, reviews, todayKey, days = 14) {
   return out;
 }
 
+// ── Jours précédents ─────────────────────────────────────────────
+// Les tâches faites restent KEEP_DONE_DAYS jours dans la liste, les non faites gardent
+// leur date (« Restées d'avant ») : de quoi revoir chaque journée passée. Une tâche
+// reportée apparaît au jour où elle a été reportée, pas à celui d'origine.
+export const pastDays = (tasks, reviews, todayKey) =>
+  [...new Set([...tasks.map((t) => t.date), ...Object.keys(reviews ?? {})])]
+    .filter((d) => typeof d === 'string' && d < todayKey)
+    .sort()
+    .reverse();
+
+const GROUP_ORDER = ['must', 'should', 'could'];
+export function dayHistory(tasks, reviews, key) {
+  const list = tasks
+    .filter((t) => t.date === key)
+    .sort(
+      (a, b) =>
+        Number(Boolean(b.boss)) - Number(Boolean(a.boss)) ||
+        GROUP_ORDER.indexOf(groupOf(a)) - GROUP_ORDER.indexOf(groupOf(b)) ||
+        areaOf(a).localeCompare(areaOf(b)),
+    );
+  return { key, tasks: list, done: list.filter((t) => t.done).length, review: reviews?.[key] ?? null };
+}
+
 // ── Objectifs du jour de la Semaine ──────────────────────────────
 // Ils vivent dans planner_daily_goals (une liste par jour, clé weekPlannerDayKey) et
 // s'ajoutent à la todo à la main. Le domaine et la catégorie sont rangés sur

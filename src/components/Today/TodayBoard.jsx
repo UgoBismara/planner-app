@@ -2,9 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Feather,
   Flame,
   GripVertical,
+  History,
   Inbox,
   PartyPopper,
   Sparkles,
@@ -44,6 +47,8 @@ import {
   makeTask,
   daySummary,
   bossHistory,
+  pastDays,
+  dayHistory,
   PRIORITIES,
   DEFAULT_PRIORITY,
   priorityOf,
@@ -751,6 +756,7 @@ export default function TodayBoard() {
           </ul>
         </Fold>
       )}
+      {!isTomorrow && <PastDays tasks={tasks} reviews={reviews} todayKey={todayKey} />}
       </div>
 
       <section className="td-review-cta">
@@ -1099,6 +1105,57 @@ function BossPicker({ candidates, onPick, label }) {
         </button>
       ))}
     </div>
+  );
+}
+
+// ── Jours précédents ─────────────────────────────────────────────
+// Replié par défaut : un jour à la fois, du plus récent au plus ancien
+function PastDays({ tasks, reviews, todayKey }) {
+  const days = useMemo(() => pastDays(tasks, reviews, todayKey), [tasks, reviews, todayKey]);
+  const [index, setIndex] = useState(0);
+  if (!days.length) return null;
+  const i = Math.min(index, days.length - 1);
+  const day = dayHistory(tasks, reviews, days[i]);
+  const note = day.review?.note;
+  return (
+    <Fold icon={<History size={15} />} title="Jours précédents" count={days.length} className="td-past">
+      <div className="td-past-nav">
+        <button
+          className="td-icon-btn"
+          disabled={i >= days.length - 1}
+          onClick={() => setIndex(i + 1)}
+          aria-label="Jour d’avant"
+        >
+          <ChevronLeft size={16} />
+        </button>
+        <span className="td-past-date">{longDate(day.key)}</span>
+        <button className="td-icon-btn" disabled={i === 0} onClick={() => setIndex(i - 1)} aria-label="Jour d’après">
+          <ChevronRight size={16} />
+        </button>
+      </div>
+      {day.tasks.length > 0 ? (
+        <>
+          <p className="td-muted">
+            {day.done}/{day.tasks.length} faite{day.done > 1 ? 's' : ''}
+          </p>
+          {day.tasks.map((t) => (
+            <div key={t.id} className={`td-mini-row td-past-row${t.done ? ' done' : ''}`}>
+              <span className="td-past-mark" role="img" aria-label={t.done ? 'faite' : 'pas faite'}>
+                {t.done && <Check size={11} strokeWidth={3} />}
+              </span>
+              <span className={`td-area-dot ${areaOf(t)}`} />
+              <span className="td-mini-text">{t.text}</span>
+              {t.boss && <Swords size={13} className="td-past-boss" aria-label="boss" />}
+            </div>
+          ))}
+        </>
+      ) : (
+        <p className="td-muted">
+          Seul le bilan reste : {day.review.done}/{day.review.total} tâches faites.
+        </p>
+      )}
+      {note && <p className="td-past-note">« {note} »</p>}
+    </Fold>
   );
 }
 

@@ -19,6 +19,8 @@ import {
   isStale,
   overdueTasks,
   pruneTasks,
+  pastDays,
+  dayHistory,
   toggleStep,
   makeStep,
   addStep,
@@ -306,6 +308,22 @@ eq('libellés', [repeatLabel([0, 1, 2, 3, 4, 5, 6]), repeatLabel([4, 3, 2, 1, 0]
 const daily = makeRecurring({ text: 'Vaisselle', area: 'perso', days: repeatDays('daily', '2026-12-03') });
 const stDaily = ensureRecurring(normalizeState({ recurring: [daily] }), '2026-12-06');
 eq('récurrence quotidienne posée le dimanche', stDaily.tasks.map((t) => t.text), ['Vaisselle']);
+
+// ── Jours précédents ──
+const hist = [
+  slot('h1', 'could', { date: '2026-12-07', done: true }),
+  slot('h2', 'must', { date: '2026-12-07' }),
+  slot('h3', 'should', { date: '2026-12-07', boss: true, done: true }),
+  slot('h4', 'should', { date: '2026-12-09' }),
+  slot('h5', 'should', { date: null }),
+];
+eq('jours passés, du plus récent au plus ancien', pastDays(hist, { '2026-12-05': { done: 1, total: 2 } }, '2026-12-09'), [
+  '2026-12-07',
+  '2026-12-05',
+]);
+const d7 = dayHistory(hist, {}, '2026-12-07');
+eq('journée : boss, puis absolument, bien, décalable', d7.tasks.map((t) => t.id), ['h3', 'h2', 'h1']);
+eq('journée : nombre de faites', [d7.done, d7.tasks.length], [2, 3]);
 
 if (errors.length) {
   console.error(`✗ ${errors.length} erreur(s)\n${errors.map((e) => `  - ${e}`).join('\n')}`);
