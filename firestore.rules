@@ -1,0 +1,28 @@
+rules_version = '2';
+
+// Règles Firestore du planner. Le projet n'a pas d'outil Firebase installé : elles se
+// collent dans la console (Firestore Database → Règles → Publier).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Données de l'appli : un document par clé, { v, rev, at, by }.
+    // Les clés planner_* (semaines, liste Aujourd'hui, Pacte…) exigent le numéro de
+    // version suivant. Un onglet qui écrit à partir d'une vieille version, ou qui tourne
+    // encore sur l'ancien code (il écrit sans numéro), est refusé au lieu d'écraser le
+    // cloud. Les autres clés (cartes WikiMasters, écrites aussi par la routine du matin)
+    // restent libres.
+    match /planner/{key} {
+      allow read: if true;
+      allow create: if !key.matches('planner_.*') || request.resource.data.rev == 1;
+      allow update: if !key.matches('planner_.*')
+        || request.resource.data.rev == resource.data.get('rev', 0) + 1;
+      allow delete: if !key.matches('planner_.*');
+    }
+
+    // Sauvegardes automatiques : la version remplacée quand un autre appareil écrit, et
+    // au premier envoi de chaque heure (une case par jour de la semaine et par heure)
+    match /planner_backups/{id} {
+      allow read, create, update: if true;
+    }
+  }
+}

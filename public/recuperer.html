@@ -96,6 +96,7 @@ const API_KEY = 'AIzaSyAXdi1h53I67xY4EZ0oHKtI6wtmoXR6hM8';
 const KEY = 'planner_today';
 const ORIGIN = 'https://planner-app-eta-six.vercel.app';
 const DOCS = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/planner`;
+const BACKUPS = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/planner_backups`;
 
 // ── Lecture des fichiers LevelDB (Local Storage de Chromium) ───────────
 function varint(buf, pos) {
@@ -306,7 +307,8 @@ async function loadCloud() {
     const doc = await res.json();
     if (doc.error) throw new Error(doc.error.message);
     const raw = doc.fields.v.stringValue;
-    cloud = { raw, state: JSON.parse(raw), updateTime: doc.updateTime };
+    const rev = Number(doc.fields.rev?.integerValue ?? 0) || 0;
+    cloud = { raw, state: JSON.parse(raw), updateTime: doc.updateTime, rev };
     status.textContent = `${tasksOf(cloud.state).length} tâches, enregistrées le ${fmt(doc.updateTime)}.`;
   } catch (e) {
     cloud = null;
@@ -314,18 +316,37 @@ async function loadCloud() {
   }
 }
 
-async function patchDoc(key, raw, precondition) {
+const str = (s) => ({ stringValue: s });
+async function patchDoc(url, fields, precondition) {
   const params = new URLSearchParams({ key: API_KEY });
-  if (precondition) params.set('currentDocument.updateTime', precondition);
-  const res = await fetch(`${DOCS}/${key}?${params}`, {
+  if (precondition) params.set(...precondition);
+  const res = await fetch(`${url}?${params}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fields: { v: { stringValue: raw } } }),
+    body: JSON.stringify({ fields }),
   });
   const doc = await res.json();
   if (doc.error) throw Object.assign(new Error(doc.error.message), { status: doc.error.status });
   return doc;
 }
+// Comme l'appli : numéro de version suivant (exigé par les règles), et seulement si le
+// cloud n'a pas changé depuis la lecture
+const writeList = (raw) =>
+  patchDoc(
+    `${DOCS}/${KEY}`,
+    { v: str(raw), rev: { integerValue: String((cloud.rev ?? 0) + 1) }, at: str(new Date().toISOString()), by: str('recuperer') },
+    cloud.missing ? ['currentDocument.exists', 'false'] : ['currentDocument.updateTime', cloud.updateTime],
+  );
+// La version remplacée, gardée avec les sauvegardes automatiques de l'appli
+const backupCloud = (stamp) =>
+  patchDoc(`${BACKUPS}/${KEY}__recup_${stamp}`, {
+    key: str(KEY),
+    v: str(cloud.raw),
+    rev: { integerValue: String(cloud.rev ?? 0) },
+    at: str(cloud.updateTime),
+    by: str('recuperer'),
+    savedAt: str(new Date().toISOString()),
+  });
 
 // ── Écran ─────────────────────────────────────────────────────────────
 let versions = [];
@@ -455,15 +476,15 @@ async function restore() {
     const merged = merge(chosen.state, cloud.state);
     if (!cloud.missing) {
       const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15);
-      await patchDoc(`${KEY}_sauvegarde_${stamp}`, cloud.raw);
+      await backupCloud(stamp);
     }
-    await patchDoc(KEY, JSON.stringify(merged), cloud.missing ? null : cloud.updateTime);
+    await writeList(JSON.stringify(merged));
     msg.className = 'msg ok';
     msg.textContent = `C’est fait : ${tasksOf(merged).length} tâches dans le cloud. Recharge l’appli sur tes appareils (ferme et rouvre les onglets restés ouverts).`;
     await loadCloud();
   } catch (e) {
     msg.className = 'msg bad';
-    msg.textContent = e.status === 'FAILED_PRECONDITION'
+    msg.textContent = e.status === 'FAILED_PRECONDITION' || e.status === 'ALREADY_EXISTS'
       ? 'Le cloud a changé pendant l’écriture : rien n’a été écrasé. Clique à nouveau pour recommencer avec la version à jour.'
       : `Échec : ${e.message}. Rien n’a été modifié. Tu peux télécharger la version et l’envoyer.`;
     if (cloud) renderPreview();

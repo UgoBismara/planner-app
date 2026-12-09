@@ -35,13 +35,47 @@ async function readDoc(key, fallback) {
   }
 }
 
-async function writeDoc(key, value) {
-  const res = await fetch(docUrl(key), {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fields: { v: { stringValue: JSON.stringify(value) } } }),
-  });
-  if (!res.ok) throw new Error(`Firestore ${key} (écriture) : ${res.status}`);
+// Modifie un document comme l'appli : relu juste avant, écrit avec le numéro de version
+// suivant (exigé par les règles Firestore), et seulement si personne n'a écrit depuis la
+// lecture. Sinon on relit et on recommence.
+async function updateDoc(key, update, fallback) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await fetch(docUrl(key));
+    let current = fallback;
+    let rev = 0;
+    let updateTime = null;
+    if (res.status !== 404) {
+      if (!res.ok) throw new Error(`Firestore ${key} : ${res.status}`);
+      const json = await res.json();
+      updateTime = json.updateTime;
+      rev = Number(json.fields?.rev?.integerValue ?? 0) || 0;
+      try {
+        current = JSON.parse(json.fields?.v?.stringValue ?? 'null') ?? fallback;
+      } catch {
+        current = fallback;
+      }
+    }
+    const value = update(current);
+    const precondition = updateTime
+      ? `currentDocument.updateTime=${encodeURIComponent(updateTime)}`
+      : 'currentDocument.exists=false';
+    const write = await fetch(`${docUrl(key)}&${precondition}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          v: { stringValue: JSON.stringify(value) },
+          rev: { integerValue: String(rev + 1) },
+          at: { stringValue: new Date().toISOString() },
+          by: { stringValue: 'serveur' },
+        },
+      }),
+    });
+    if (write.ok) return value;
+    // Écrit ailleurs entre la lecture et l'écriture : on recommence
+    if (![400, 409, 412].includes(write.status)) throw new Error(`Firestore ${key} (écriture) : ${write.status}`);
+  }
+  throw new Error(`Firestore ${key} : modifié ailleurs pendant l'écriture`);
 }
 
 // Envoie à chaque abonnement ; renvoie ceux qui n'existent plus (appli désinstallée…)
@@ -115,7 +149,7 @@ export default async function handler(req, res) {
     if (!due.length || !subs.length) return res.status(200).json({ now, due: [] });
 
     // Journal d'abord : une tâche qui tournerait deux fois dans l'heure n'envoie pas deux fois
-    await writeDoc(PUSH_LOG_KEY, recordSent(log, now.key, due.map((d) => d.kind)));
+    await updateDoc(PUSH_LOG_KEY, (latest) => recordSent(latest, now.key, due.map((d) => d.kind)), {});
     const gone = new Set();
     let sent = 0;
     for (const n of due) {
@@ -123,7 +157,8 @@ export default async function handler(req, res) {
       sent += r.sent;
       r.gone.forEach((e) => gone.add(e));
     }
-    if (gone.size) await writeDoc(PUSH_KEY, subs.filter((s) => !gone.has(s.endpoint)));
+    if (gone.size)
+      await updateDoc(PUSH_KEY, (latest) => (Array.isArray(latest) ? latest : []).filter((s) => !gone.has(s.endpoint)), []);
     return res.status(200).json({ now, due: due.map((d) => d.kind), sent, removed: gone.size });
   } catch (err) {
     console.error(err);

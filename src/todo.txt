@@ -32,10 +32,10 @@ Technique :
 - analyze-label : aucune gestion d'erreur, une panne API renvoie une 500 muette
 - analyze-label tourne encore sur Anthropic (crédit à sec) : même bascule Gemini possible
 - Proxy /api dans vite.config pour tester les endpoints sans vercel dev
-- Synchro : une modification faite à la main sur une vue périmée (onglet qui se réveille après des jours, avant que le cloud ait répondu) écrase encore tout le document : comparer à la version du cloud avant d’envoyer, ou fusionner tâche par tâche
-- Synchro : une modification écartée (le cloud avait changé ailleurs) reste dans localStorage sous planner_conflict:<clé>, sans rien dans l’appli pour la voir ou la reprendre
-- Liste Aujourd’hui du 8/12 écrasée à 23 h par un vieil onglet (ancien code) de ce PC : la récupérer depuis le PC du travail avec /recuperer.html, en navigation privée
-- Fermer les onglets de l’appli ouverts depuis avant le 8/12 sur tous les appareils (ils gardent l’ancien code jusqu’au rechargement)
+- Après le déploiement : coller firestore.rules dans la console Firebase (Firestore Database → Règles → Publier), puis vérifier qu’une écriture sans numéro de version est refusée
+- Après les règles : fermer et rouvrir l’appli sur chaque appareil (un onglet resté sur l’ancien code ne peut plus rien enregistrer)
+- Synchro : les copies mises de côté (planner_conflict:<clé>, refus du serveur ou copie laissée par l’ancien code) et les sauvegardes planner_backups n’ont pas d’écran dans l’appli pour les voir ou les reprendre
+- Sécurité : la collection planner est lisible et modifiable par quiconque a la clé API (publique dans le code) : ajouter une connexion (Firebase Auth) et réserver les données à son compte
 - Code mort : FoodLogModal.jsx et data/foods.js ne sont plus importés, styles .meal-cell orphelins
 - IdeasPanel.jsx/.css (encart Idées retiré de la Semaine) ne sont plus utilisés nulle part
 

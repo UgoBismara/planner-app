@@ -13,6 +13,7 @@
     "check:wiki": "node scripts/check-wiki.js",
     "check:today": "node scripts/check-today.js",
     "check:pacte": "node scripts/check-pacte.js",
+    "check:sync": "node --import ./scripts/sync-fakes/register.mjs scripts/check-sync.js",
     "wm:tri": "node scripts/wikimasters-tri.js"
   },
   "dependencies": {

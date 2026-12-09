@@ -1,8 +1,12 @@
 import { useState, useEffect, useRef } from 'react';
-import { doc, getDoc, getDocFromServer, setDoc, onSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot, runTransaction } from 'firebase/firestore';
 import { db } from '../firebase';
+import { merge3 } from '../data/merge3';
 
 const DEBOUNCE_MS = 800;
+const RETRY_MS = 20000;
+const COLLECTION = 'planner';
+const BACKUPS = 'planner_backups';
 
 // Returns true if Firebase is configured (not placeholder values)
 function isFirebaseReady() {
@@ -17,25 +21,33 @@ function isFirebaseReady() {
 const STORED_VALUE_EVENT = 'planner:stored-value';
 
 // ── Écritures vers Firestore ─────────────────────────────────────
-// Chaque modification part vers Firestore après DEBOUNCE_MS. Tant que Firestore ne l'a
-// pas confirmée, une copie reste dans localStorage sous UNSYNCED_PREFIX + clé : si
-// l'appli est fermée avant l'envoi (iPhone qui passe à une autre appli), la
-// modification repart au lancement suivant au lieu d'être écrasée par l'ancienne
-// version du cloud. Les envois en attente sont tenus par clé : changer de semaine
-// n'annule plus celui de la semaine précédente.
+// Chaque donnée est un document { v, rev, at, by } : la valeur en JSON, son numéro de
+// version, l'heure et l'appareil de la dernière écriture.
 //
-// Une copie n'est renvoyée que si le cloud n'a pas bougé depuis la version sur
-// laquelle elle a été faite (empreinte gardée sous BASE_PREFIX, la dernière version
-// du cloud connue sous SEEN_PREFIX). Si un autre appareil a écrit entre-temps, le
-// cloud gagne : renvoyer une copie vieille de plusieurs jours effaçait tout ce qui
-// avait été fait ailleurs. La copie écartée reste sous CONFLICT_PREFIX, pour la
-// récupérer à la main si besoin.
+// Une écriture ne remplace jamais le cloud à l'aveugle. Elle passe par une transaction :
+// la version du cloud est relue sur le serveur, et si un autre appareil l'a changée
+// depuis la version dont la modification est partie, les deux sont fusionnées
+// (merge3). Les règles Firestore exigent rev + 1 : un onglet resté sur l'ancien code,
+// qui écrit sans numéro, est refusé par le serveur. Les 7, 8 et 9 décembre 2026, des
+// onglets périmés ont écrasé la liste Aujourd'hui ; ce chemin l'empêche.
+//
+// Tant qu'une modification n'est pas dans le cloud, elle reste dans localStorage
+// (UNSYNCED_PREFIX), avec la version dont elle est partie (BASE_PREFIX) : appli fermée
+// ou hors ligne, elle repart et se fusionne au lancement suivant ou au retour du réseau.
+//
+// Avant qu'un appareil remplace la version écrite par un autre, ou au premier envoi de
+// chaque heure, la version remplacée est copiée dans planner_backups (une case par jour
+// de la semaine et par heure : 7 jours d'historique glissant).
 const UNSYNCED_PREFIX = 'planner_unsynced:';
-const BASE_PREFIX = 'planner_unsynced_base:';
-const SEEN_PREFIX = 'planner_seen:';
+const BASE_PREFIX = 'planner_base:';
+const OLD_BASE_PREFIX = 'planner_unsynced_base:'; // empreintes laissées par l'ancien code
+const OLD_SEEN_PREFIX = 'planner_seen:';
 const CONFLICT_PREFIX = 'planner_conflict:';
-const NO_DOC = 'aucun';
-const pending = new Map(); // clé -> { serialized, timer }
+const NO_DOC = '#aucun'; // base d'une modification faite sans version connue du cloud
+const pending = new Map(); // clé -> { serialized, timer } (attente avant envoi)
+const syncing = new Set(); // clés dont une transaction est en cours
+const again = new Set(); // clés à renvoyer dès la fin de la transaction en cours
+const retries = new Map(); // clé -> minuteur de nouvel essai (hors ligne)
 
 const readItem = (key) => {
   try {
@@ -51,9 +63,25 @@ const writeItem = (key, value) => {
     // stockage plein ou indisponible
   }
 };
+const removeItem = (key) => {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // rien à faire
+  }
+};
 const unsyncedValue = (key) => readItem(UNSYNCED_PREFIX + key);
 
-// Empreinte d'une version (FNV-1a + longueur) : assez pour savoir si le cloud a changé
+// Forme canonique d'une valeur stockée (null si illisible)
+const canon = (str) => {
+  try {
+    return JSON.stringify(JSON.parse(str));
+  } catch {
+    return null;
+  }
+};
+
+// Empreinte (FNV-1a + longueur), seulement pour relire les copies de l'ancien code
 const fingerprint = (str) => {
   let h = 0x811c9dc5;
   for (let i = 0; i < str.length; i++) {
@@ -62,74 +90,175 @@ const fingerprint = (str) => {
   }
   return `${(h >>> 0).toString(36)}.${str.length}`;
 };
-const markSeen = (key, str) => writeItem(SEEN_PREFIX + key, str === null ? NO_DOC : fingerprint(str));
 
-function markUnsynced(key, serialized) {
-  // Première modification d'une série : elle part de la dernière version du cloud vue ici
-  if (unsyncedValue(key) === null) writeItem(BASE_PREFIX + key, readItem(SEEN_PREFIX + key) ?? '');
-  try {
-    window.localStorage.setItem(UNSYNCED_PREFIX + key, serialized);
-  } catch {
-    // stockage plein ou indisponible : l'envoi en mémoire reste
+// Appareil qui écrit, lisible dans les sauvegardes (« iphone-4k2xq », « local-… »)
+const CLIENT_ID = (() => {
+  if (typeof window === 'undefined') return 'serveur';
+  let id = readItem('planner_device');
+  if (!id) {
+    const host = window.location?.hostname ?? '';
+    const ua = window.navigator?.userAgent ?? '';
+    const kind = /^(localhost|127\.|192\.168\.|10\.)/.test(host)
+      ? 'local'
+      : /iPhone|iPad/.test(ua)
+        ? 'iphone'
+        : /Android/.test(ua)
+          ? 'android'
+          : 'pc';
+    id = `${kind}-${Math.random().toString(36).slice(2, 7)}`;
+    writeItem('planner_device', id);
   }
+  return id;
+})();
+
+function markUnsynced(key, serialized, previous) {
+  // Première modification d'une série : elle part de la version affichée juste avant
+  if (unsyncedValue(key) === null) {
+    writeItem(BASE_PREFIX + key, previous ?? NO_DOC);
+    removeItem(OLD_BASE_PREFIX + key);
+  }
+  writeItem(UNSYNCED_PREFIX + key, serialized);
 }
 
 function clearUnsynced(key, serialized) {
-  try {
-    // Seulement si aucune modification plus récente n'attend
-    if (window.localStorage.getItem(UNSYNCED_PREFIX + key) === serialized) {
-      window.localStorage.removeItem(UNSYNCED_PREFIX + key);
-      window.localStorage.removeItem(BASE_PREFIX + key);
+  // Seulement si aucune modification plus récente n'attend
+  if (unsyncedValue(key) !== serialized) return;
+  removeItem(UNSYNCED_PREFIX + key);
+  removeItem(BASE_PREFIX + key);
+  removeItem(OLD_BASE_PREFIX + key);
+}
+
+// Copie qu'on n'a pas pu fusionner : gardée pour la récupérer à la main
+function setAside(key, serialized) {
+  writeItem(CONFLICT_PREFIX + key, JSON.stringify({ at: new Date().toISOString(), v: serialized }));
+  console.warn('Modification non envoyée mise de côté', key);
+}
+
+// origin : le hook qui écrit (il a déjà sa valeur et ne se la réapplique pas)
+const announce = (key, serialized, origin = null) =>
+  window.dispatchEvent(new CustomEvent(STORED_VALUE_EVENT, { detail: { key, serialized, origin } }));
+
+const applyLocal = (key, serialized) => {
+  writeItem(key, serialized);
+  announce(key, serialized);
+};
+
+// Refus définitif du serveur (règles, valeur invalide) ; le reste (hors ligne, serveur
+// occupé) se réessaie
+const isRefusal = (error) => error?.code === 'permission-denied' || error?.code === 'invalid-argument';
+
+const hourOf = (iso) => (typeof iso === 'string' ? iso.slice(0, 13) : null);
+const backupSlot = (d) => `${d.getUTCDay()}-${String(d.getUTCHours()).padStart(2, '0')}`;
+
+// Écrit compute(version du cloud) en une transaction. compute reçoit la version du
+// serveur (forme canonique, null s'il n'y a pas de document) et renvoie la chaîne à
+// stocker, ou null pour ne rien écrire. Firestore rejoue compute si le document change
+// pendant la transaction. Hors ligne, la promesse échoue.
+function commit(key, compute) {
+  return runTransaction(db, async (tx) => {
+    const ref = doc(db, COLLECTION, key);
+    const snap = await tx.get(ref);
+    const data = snap.exists() ? snap.data() : null;
+    const serverStr = data && typeof data.v === 'string' ? canon(data.v) : null;
+    const next = compute(serverStr);
+    if (next === null || next === serverStr) return { stored: serverStr, wrote: false };
+    const now = new Date();
+    const at = now.toISOString();
+    if (data && (data.by !== CLIENT_ID || hourOf(data.at) !== hourOf(at))) {
+      tx.set(doc(db, BACKUPS, `${key}__${backupSlot(now)}`), {
+        key,
+        v: data.v ?? null,
+        rev: Number.isInteger(data.rev) ? data.rev : 0,
+        at: data.at ?? null,
+        by: data.by ?? null,
+        savedAt: at,
+      });
     }
-  } catch {
-    // rien à nettoyer
-  }
+    const rev = (data && Number.isInteger(data.rev) ? data.rev : 0) + 1;
+    tx.set(ref, { v: next, rev, at, by: CLIENT_ID });
+    return { stored: next, wrote: true };
+  });
 }
 
-// Copie restée en route face à la version du cloud (remoteStr, null si pas de document) :
-// 'same' déjà dans le cloud, 'resend' le cloud n'a pas bougé depuis, 'conflict' un autre
-// appareil a écrit entre-temps (la copie est alors écartée et mise de côté)
-function settleUnsynced(key, unsynced, remoteStr) {
-  if (unsynced === remoteStr) {
-    clearUnsynced(key, unsynced);
-    markSeen(key, remoteStr);
-    return 'same';
-  }
-  const remoteMark = remoteStr === null ? NO_DOC : fingerprint(remoteStr);
-  if (readItem(BASE_PREFIX + key) === remoteMark) return 'resend';
-  writeItem(CONFLICT_PREFIX + key, JSON.stringify({ at: new Date().toISOString(), v: unsynced }));
-  clearUnsynced(key, unsynced);
-  console.warn('Modification non envoyée écartée : le cloud a changé depuis sur un autre appareil', key);
-  return 'conflict';
+function scheduleRetry(key) {
+  if (retries.has(key)) return;
+  retries.set(
+    key,
+    setTimeout(() => {
+      retries.delete(key);
+      sync(key);
+    }, RETRY_MS),
+  );
 }
 
-function sendNow(key, serialized) {
+// Envoie la modification en attente pour key, fusionnée avec le cloud s'il a bougé
+async function sync(key) {
+  const mine = unsyncedValue(key);
+  if (mine === null || pending.has(key)) return; // rien à envoyer, ou l'attente s'en chargera
   if (!isFirebaseReady()) {
-    clearUnsynced(key, serialized);
-    return Promise.resolve();
+    clearUnsynced(key, mine);
+    return;
   }
-  return setDoc(doc(db, 'planner', key), { v: serialized })
-    .then(() => {
-      clearUnsynced(key, serialized);
-      markSeen(key, serialized);
-      // Une modification plus récente attend encore : elle part de celle-ci
-      if (unsyncedValue(key) !== null) writeItem(BASE_PREFIX + key, fingerprint(serialized));
-    })
-    // Hors ligne, setDoc attend le réseau au lieu d'échouer : une erreur est donc un
-    // vrai refus (droits, taille). On lâche la copie pour ne pas la renvoyer en boucle.
-    .catch((error) => {
-      console.error('Firestore a refusé l’écriture de', key, error);
-      clearUnsynced(key, serialized);
+  if (syncing.has(key)) {
+    again.add(key);
+    return;
+  }
+  const base = readItem(BASE_PREFIX + key);
+  const oldBase = base === null ? readItem(OLD_BASE_PREFIX + key) : null;
+  syncing.add(key);
+  let outcome = null;
+  let failure = null;
+  try {
+    outcome = await commit(key, (serverStr) => {
+      if (serverStr === mine) return null;
+      if (base !== null) {
+        const baseStr = base === NO_DOC ? null : canon(base);
+        if (serverStr === baseStr || serverStr === null) return mine;
+        const merged =
+          base === NO_DOC
+            ? // Aucune version connue au départ : on garde tout, le cloud gagne les conflits
+              merge3(undefined, JSON.parse(serverStr), JSON.parse(mine))
+            : merge3(JSON.parse(baseStr), JSON.parse(mine), JSON.parse(serverStr));
+        return JSON.stringify(merged);
+      }
+      // Copie laissée par l'ancien code : seule l'empreinte de sa base est connue
+      const serverMark = serverStr === null ? 'aucun' : fingerprint(serverStr);
+      return oldBase === serverMark ? mine : null;
     });
+  } catch (error) {
+    failure = error;
+  }
+  syncing.delete(key);
+
+  if (failure) {
+    if (isRefusal(failure)) {
+      console.error('Firestore a refusé l’écriture de', key, failure);
+      setAside(key, mine);
+      clearUnsynced(key, mine);
+    } else {
+      scheduleRetry(key);
+    }
+  } else if (unsyncedValue(key) === mine) {
+    // Copie de l'ancien code que le cloud a dépassée : mise de côté
+    if (outcome.stored !== mine && base === null) setAside(key, mine);
+    clearUnsynced(key, mine);
+    if (outcome.stored !== null && readItem(key) !== outcome.stored) applyLocal(key, outcome.stored);
+  } else {
+    // Modifiée pendant l'envoi : la suite part de ce qui vient d'être envoyé
+    writeItem(BASE_PREFIX + key, mine);
+    removeItem(OLD_BASE_PREFIX + key);
+    again.add(key);
+  }
+  if (again.delete(key)) sync(key);
 }
 
-function scheduleWrite(key, serialized) {
-  markUnsynced(key, serialized);
+function scheduleWrite(key, serialized, previous) {
+  markUnsynced(key, serialized, previous);
   const prev = pending.get(key);
   if (prev) clearTimeout(prev.timer);
   const timer = setTimeout(() => {
     pending.delete(key);
-    sendNow(key, serialized);
+    sync(key);
   }, DEBOUNCE_MS);
   pending.set(key, { serialized, timer });
 }
@@ -139,34 +268,22 @@ export function flushPendingWrites() {
   for (const [key, p] of pending) {
     clearTimeout(p.timer);
     pending.delete(key);
-    sendNow(key, p.serialized);
+    sync(key);
   }
 }
 
-// Au lancement : renvoie les modifications restées en route la dernière fois, si le
-// cloud n'a pas changé depuis (hors ligne, elles attendent le prochain lancement ou
-// la synchro de leur clé)
-function resendUnsynced() {
-  if (!isFirebaseReady()) return;
+// Toutes les modifications restées en route (lancement, retour du réseau)
+function syncAll() {
   try {
     const keys = [];
+    const stale = [];
     for (let i = 0; i < window.localStorage.length; i++) {
       const k = window.localStorage.key(i);
       if (k?.startsWith(UNSYNCED_PREFIX)) keys.push(k.slice(UNSYNCED_PREFIX.length));
+      else if (k?.startsWith(OLD_SEEN_PREFIX)) stale.push(k);
     }
-    keys.forEach(async (key) => {
-      let remoteStr;
-      try {
-        const snap = await getDocFromServer(doc(db, 'planner', key));
-        remoteStr = snap.exists() ? JSON.stringify(JSON.parse(snap.data().v)) : null;
-      } catch {
-        return;
-      }
-      // Entre-temps, cette page a pu modifier la clé ou l'envoyer elle-même
-      const value = unsyncedValue(key);
-      if (value === null || pending.has(key)) return;
-      if (settleUnsynced(key, value, remoteStr) === 'resend') sendNow(key, value);
-    });
+    stale.forEach(removeItem);
+    keys.forEach((key) => sync(key));
   } catch {
     // stockage indisponible
   }
@@ -175,68 +292,61 @@ function resendUnsynced() {
 if (typeof window !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') flushPendingWrites();
+    else syncAll();
   });
   window.addEventListener('pagehide', flushPendingWrites);
-  resendUnsynced();
+  window.addEventListener('online', syncAll);
+  syncAll();
 }
 
-// origin : le hook qui écrit (il a déjà sa valeur et ne se la réapplique pas)
-const announce = (key, serialized, origin = null) =>
-  window.dispatchEvent(new CustomEvent(STORED_VALUE_EVENT, { detail: { key, serialized, origin } }));
-
-// One-shot write to any key, for data seeded outside React state (a week the user
-// isn't viewing). Firestore is read first so a week another device has edited is
-// merged into rather than clobbered, and written back so the next snapshot for that
-// key doesn't revert the seed.
+// Écriture ponctuelle sur n'importe quelle clé : données préparées hors de l'affichage
+// (une semaine qu'on ne regarde pas), écritures automatiques (ménage du jour,
+// récurrentes…). updater reçoit la version du cloud, lue sur le serveur dans la même
+// transaction que l'écriture : jamais une copie locale ou un cache périmés. Il renvoie
+// la nouvelle valeur, ou null pour ne rien écrire. Une modification locale en attente
+// sur la même clé est fusionnée par-dessus juste après.
 //
-// fromServer : pour les écritures automatiques (ménage du jour, récurrentes…). La base
-// est lue sur le serveur, jamais dans la copie locale ni dans le cache : un onglet
-// resté ouvert plusieurs jours (ou une appli en localhost, qui a son propre stockage)
-// écraserait sinon le cloud avec sa vieille copie. Serveur injoignable : rien n'est
-// écrit, l'appelant réessaiera. Seule une modification faite à l'instant dans cette
-// page (envoi en attente) prime sur le serveur.
+// fromServer : écriture automatique. Hors ligne, rien n'est écrit (l'appelant réessaiera).
+// Sinon, hors ligne, l'updater s'applique à la copie locale, envoyée au retour du réseau.
 export async function writeStoredValue(key, updater, { fromServer = false } = {}) {
   try {
+    if (isFirebaseReady()) {
+      let produced = false;
+      try {
+        const { stored } = await commit(key, (serverStr) => {
+          let base = serverStr === null ? null : JSON.parse(serverStr);
+          if (serverStr === null && !fromServer) base = JSON.parse(readItem(key) ?? 'null');
+          const next = updater(base);
+          produced = next !== null && next !== undefined;
+          return produced ? JSON.stringify(next) : null;
+        });
+        if (!produced) return false;
+        if (unsyncedValue(key) !== null || pending.has(key) || syncing.has(key)) sync(key);
+        else if (stored !== null && readItem(key) !== stored) applyLocal(key, stored);
+        return true;
+      } catch (error) {
+        if (fromServer) return false;
+        if (isRefusal(error)) {
+          console.error('Firestore a refusé l’écriture de', key, error);
+          return false;
+        }
+        // hors ligne : on continue sur la copie locale
+      }
+    }
+
+    const item = readItem(key);
     let base = null;
     try {
-      const item = window.localStorage.getItem(key);
       base = item !== null ? JSON.parse(item) : null;
     } catch {
       base = null;
     }
-
-    // Une modification locale pas encore envoyée prime sur le cloud
-    const localFirst = pending.has(key) || (!fromServer && unsyncedValue(key) !== null);
-    let serverStr; // version du serveur lue ici (null : pas de document)
-    if (isFirebaseReady() && !localFirst) {
-      try {
-        const snap = await (fromServer ? getDocFromServer : getDoc)(doc(db, 'planner', key));
-        if (snap.exists()) base = JSON.parse(snap.data().v);
-        if (fromServer) serverStr = snap.exists() ? JSON.stringify(base) : null;
-      } catch {
-        // offline or unreadable: fall back to the local copy (sauf écriture automatique)
-        if (fromServer) return false;
-      }
-      if (fromServer) {
-        // Modifiée pendant la lecture : l'envoi en attente part tel quel, on n'y touche pas
-        if (pending.has(key)) return false;
-        // Copie restée en route (appli fermée trop tôt) : elle sert de base si le cloud
-        // n'a pas bougé depuis, sinon elle est écartée
-        const leftover = unsyncedValue(key);
-        if (leftover !== null && settleUnsynced(key, leftover, serverStr) === 'resend') base = JSON.parse(leftover);
-      }
-    }
-
     const next = updater(base);
     if (next === null || next === undefined) return false;
-    if (serverStr !== undefined) markSeen(key, serverStr);
-
     const serialized = JSON.stringify(next);
-    window.localStorage.setItem(key, serialized);
-    // Mounted hooks for this key learn of the change right away
+    writeItem(key, serialized);
     announce(key, serialized);
-    markUnsynced(key, serialized);
-    await sendNow(key, serialized);
+    scheduleWrite(key, serialized, item);
     return true;
   } catch (error) {
     console.error('writeStoredValue error:', error);
@@ -271,8 +381,8 @@ export function useLocalStorage(key, initialValue) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
-  // Writes made in this tab (by this hook, another hook on the same key, or
-  // writeStoredValue): apply them right away
+  // Writes made in this tab (by this hook, another hook on the same key, a merge with
+  // the cloud, or writeStoredValue): apply them right away
   useEffect(() => {
     const onWrite = (e) => {
       if (e.detail.key !== key || e.detail.origin === selfRef.current) return;
@@ -291,45 +401,34 @@ export function useLocalStorage(key, initialValue) {
     if (!isFirebaseReady()) return;
 
     const unsub = onSnapshot(
-      doc(db, 'planner', key),
+      doc(db, COLLECTION, key),
+      // Prévenu aussi quand le serveur confirme sans rien changer (cache → serveur)
+      { includeMetadataChanges: true },
       (snap) => {
-        // Our own write echoed back before the server confirmed it
-        if (snap.metadata.hasPendingWrites) return;
-        // A newer local change for this key is about to be sent
-        if (pending.has(key)) return;
+        // Seule la réponse du serveur compte : hors ligne, le cache dit « pas de
+        // document » et l'appli renvoyait sa copie locale par-dessus le cloud
+        if (snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
 
-        const localItem = readItem(key);
         if (!snap.exists()) {
-          // Firestore has no data for this key — push localStorage if we have it
-          if (localItem !== null) sendNow(key, localItem);
-          else if (!snap.metadata.fromCache) markSeen(key, null);
+          // Firestore n'a rien pour cette clé : on y met la copie locale, s'il y en a une
+          const localItem = readItem(key);
+          if (localItem !== null && unsyncedValue(key) === null) markUnsynced(key, localItem, NO_DOC);
+          sync(key);
           return;
         }
 
-        try {
-          const remoteStr = JSON.stringify(JSON.parse(snap.data().v));
-          // Local change Firestore never received (app closed too soon): send it
-          // again if the cloud hasn't moved since, otherwise the cloud wins. Only the
-          // server's answer decides (a cached snapshot may be stale; resendUnsynced
-          // checks the server at launch).
-          const unsynced = unsyncedValue(key);
-          if (unsynced !== null) {
-            if (snap.metadata.fromCache) return;
-            const outcome = settleUnsynced(key, unsynced, remoteStr);
-            if (outcome === 'resend') {
-              sendNow(key, unsynced);
-              return;
-            }
-          }
-          markSeen(key, remoteStr);
-          if (localItem === remoteStr) return;
-          window.localStorage.setItem(key, remoteStr);
-          setStoredValue(JSON.parse(remoteStr));
-        } catch {
-          // unreadable remote value: keep the local one
+        // Modification locale en route : elle se fusionne avec cette version du cloud
+        if (unsyncedValue(key) !== null || pending.has(key) || syncing.has(key)) {
+          sync(key);
+          return;
         }
+
+        const remoteStr = typeof snap.data().v === 'string' ? canon(snap.data().v) : null;
+        if (remoteStr === null || readItem(key) === remoteStr) return;
+        writeItem(key, remoteStr);
+        setStoredValue(JSON.parse(remoteStr));
       },
-      () => {} // ignore Firestore errors (e.g. offline)
+      () => {}, // ignore Firestore errors (e.g. offline)
     );
 
     return unsub;
@@ -338,8 +437,9 @@ export function useLocalStorage(key, initialValue) {
   const setValue = (value) => {
     try {
       let current;
+      let item = null;
       try {
-        const item = window.localStorage.getItem(key);
+        item = window.localStorage.getItem(key);
         current = item !== null ? JSON.parse(item) : initialValue;
       } catch {
         current = storedValue;
@@ -351,7 +451,7 @@ export function useLocalStorage(key, initialValue) {
       window.localStorage.setItem(key, serialized);
       // Other hooks mounted on the same key (another tab of the app) follow
       announce(key, serialized, selfRef.current);
-      scheduleWrite(key, serialized);
+      scheduleWrite(key, serialized, item);
     } catch (error) {
       console.error('useLocalStorage error:', error);
     }
