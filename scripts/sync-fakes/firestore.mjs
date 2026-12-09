@@ -22,9 +22,11 @@ const snapOf = (ref, fromCache = false) => {
   };
 };
 
-// Règles Firestore du projet, telles que collées dans la console
+// Règles Firestore du projet, telles que collées dans la console. rules = 'old' : les
+// règles d'avant (planner/* libre, planner_backups refusé), encore en ligne le 9 décembre
 function allowed(ref, data) {
   if (!fs.rules) return true;
+  if (fs.rules === 'old') return ref.col === 'planner';
   if (ref.col === 'planner_backups') return true;
   if (ref.col !== 'planner') return false;
   if (!ref.key.startsWith('planner_')) return true;
@@ -44,6 +46,12 @@ export function serverWrite(col, key, data) {
   const prev = fs.docs.get(ref.path);
   fs.docs.set(ref.path, { data: { ...data }, version: (prev?.version ?? 0) + 1 });
   fs.writes.push({ path: ref.path, data });
+}
+// setDoc de l'appli (sauvegardes)
+export async function setDoc(ref, data) {
+  if (!fs.online) throw fail('unavailable');
+  serverWrite(ref.col, ref.key, data);
+  notify(ref.path);
 }
 export const silentWrite = (col, key, data) => {
   const prev = fs.docs.get(`${col}/${key}`);

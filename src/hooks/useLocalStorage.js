@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { doc, onSnapshot, runTransaction } from 'firebase/firestore';
+import { doc, onSnapshot, runTransaction, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { merge3 } from '../data/merge3';
 
@@ -128,11 +128,55 @@ function clearUnsynced(key, serialized) {
   removeItem(OLD_BASE_PREFIX + key);
 }
 
-// Copie qu'on n'a pas pu fusionner : gardée pour la récupérer à la main
-function setAside(key, serialized) {
-  writeItem(CONFLICT_PREFIX + key, JSON.stringify({ at: new Date().toISOString(), v: serialized }));
+// Copie qu'on n'a pas pu fusionner : gardée pour la récupérer à la main.
+// reason : 'refus' (le serveur a refusé l'écriture) ou 'ancien-code' (copie dépassée)
+function setAside(key, serialized, reason) {
+  writeItem(CONFLICT_PREFIX + key, JSON.stringify({ at: new Date().toISOString(), v: serialized, reason }));
   console.warn('Modification non envoyée mise de côté', key);
 }
+
+// ── Reprise des modifications refusées le 9 décembre 2026 ─────────
+// Pendant une journée, le serveur a refusé toutes les écritures (sauvegarde dans la
+// transaction, règles non publiées) : chaque modification a été mise de côté
+// (planner_conflict:<clé>, sans « reason ») puis effacée de la liste à envoyer. Au
+// lancement, elles repartent. Le cloud n'a pas pu bouger entre-temps : s'il n'a
+// toujours pas de numéro de version, la copie d'ici gagne les conflits ; si un autre
+// appareil a déjà repris les siennes, c'est le cloud qui gagne (on n'ajoute que ce qui
+// manque). Une fusion sans base ne supprime rien. La copie reprise reste dans
+// planner_conflict_repris:<clé>.
+const REFUSALS_FROM = '2026-12-09T01:00:00.000Z';
+const RESTORED_PREFIX = 'planner_conflict_repris:';
+const RESTORE = '#reprise'; // base d'une modification reprise
+
+export function restoreRefused() {
+  const keys = [];
+  for (let i = 0; i < window.localStorage.length; i++) {
+    const k = window.localStorage.key(i);
+    if (k?.startsWith(CONFLICT_PREFIX)) keys.push(k.slice(CONFLICT_PREFIX.length));
+  }
+  for (const key of keys) {
+    let entry = null;
+    try {
+      entry = JSON.parse(readItem(CONFLICT_PREFIX + key));
+    } catch {
+      continue;
+    }
+    if (!entry || entry.reason || typeof entry.v !== 'string' || !(entry.at >= REFUSALS_FROM)) continue;
+    if (unsyncedValue(key) !== null || pending.has(key) || syncing.has(key)) continue; // au prochain lancement
+    writeItem(BASE_PREFIX + key, RESTORE);
+    writeItem(UNSYNCED_PREFIX + key, entry.v);
+    writeItem(RESTORED_PREFIX + key, readItem(CONFLICT_PREFIX + key));
+    removeItem(CONFLICT_PREFIX + key);
+  }
+}
+
+const mergeRestored = (serverStr, data, mine) => {
+  if (serverStr === null) return mine;
+  const server = JSON.parse(serverStr);
+  const here = JSON.parse(mine);
+  const cloudTouched = Number.isInteger(data?.rev);
+  return JSON.stringify(cloudTouched ? merge3(undefined, server, here) : merge3(undefined, here, server));
+};
 
 // origin : le hook qui écrit (il a déjà sa valeur et ne se la réapplique pas)
 const announce = (key, serialized, origin = null) =>
@@ -151,33 +195,41 @@ const hourOf = (iso) => (typeof iso === 'string' ? iso.slice(0, 13) : null);
 const backupSlot = (d) => `${d.getUTCDay()}-${String(d.getUTCHours()).padStart(2, '0')}`;
 
 // Écrit compute(version du cloud) en une transaction. compute reçoit la version du
-// serveur (forme canonique, null s'il n'y a pas de document) et renvoie la chaîne à
-// stocker, ou null pour ne rien écrire. Firestore rejoue compute si le document change
-// pendant la transaction. Hors ligne, la promesse échoue.
-function commit(key, compute) {
-  return runTransaction(db, async (tx) => {
+// serveur (forme canonique, null s'il n'y a pas de document) et le document lui-même, et
+// renvoie la chaîne à stocker, ou null pour ne rien écrire. Firestore rejoue compute si
+// le document change pendant la transaction. Hors ligne, la promesse échoue.
+//
+// La sauvegarde de la version remplacée part à côté, une fois l'écriture faite : si
+// les règles en ligne n'autorisent pas planner_backups, elle échoue seule. Le 9 décembre
+// 2026, elle était dans la transaction et les règles n'étaient pas publiées : toutes les
+// écritures ont été refusées pendant une journée.
+async function commit(key, compute) {
+  const now = new Date();
+  const at = now.toISOString();
+  const result = await runTransaction(db, async (tx) => {
     const ref = doc(db, COLLECTION, key);
     const snap = await tx.get(ref);
     const data = snap.exists() ? snap.data() : null;
     const serverStr = data && typeof data.v === 'string' ? canon(data.v) : null;
-    const next = compute(serverStr);
-    if (next === null || next === serverStr) return { stored: serverStr, wrote: false };
-    const now = new Date();
-    const at = now.toISOString();
-    if (data && (data.by !== CLIENT_ID || hourOf(data.at) !== hourOf(at))) {
-      tx.set(doc(db, BACKUPS, `${key}__${backupSlot(now)}`), {
-        key,
-        v: data.v ?? null,
-        rev: Number.isInteger(data.rev) ? data.rev : 0,
-        at: data.at ?? null,
-        by: data.by ?? null,
-        savedAt: at,
-      });
-    }
+    const next = compute(serverStr, data);
+    if (next === null || next === serverStr) return { stored: serverStr, wrote: false, replaced: null };
     const rev = (data && Number.isInteger(data.rev) ? data.rev : 0) + 1;
     tx.set(ref, { v: next, rev, at, by: CLIENT_ID });
-    return { stored: next, wrote: true };
+    const replaced = data && (data.by !== CLIENT_ID || hourOf(data.at) !== hourOf(at)) ? data : null;
+    return { stored: next, wrote: true, replaced };
   });
+  const { replaced } = result;
+  if (replaced) {
+    setDoc(doc(db, BACKUPS, `${key}__${backupSlot(now)}`), {
+      key,
+      v: replaced.v ?? null,
+      rev: Number.isInteger(replaced.rev) ? replaced.rev : 0,
+      at: replaced.at ?? null,
+      by: replaced.by ?? null,
+      savedAt: at,
+    }).catch(() => {}); // sauvegarde refusée ou impossible : l'écriture, elle, est faite
+  }
+  return result;
 }
 
 function scheduleRetry(key) {
@@ -209,8 +261,9 @@ async function sync(key) {
   let outcome = null;
   let failure = null;
   try {
-    outcome = await commit(key, (serverStr) => {
+    outcome = await commit(key, (serverStr, data) => {
       if (serverStr === mine) return null;
+      if (base === RESTORE) return mergeRestored(serverStr, data, mine);
       if (base !== null) {
         const baseStr = base === NO_DOC ? null : canon(base);
         if (serverStr === baseStr || serverStr === null) return mine;
@@ -233,14 +286,14 @@ async function sync(key) {
   if (failure) {
     if (isRefusal(failure)) {
       console.error('Firestore a refusé l’écriture de', key, failure);
-      setAside(key, mine);
+      setAside(key, mine, 'refus');
       clearUnsynced(key, mine);
     } else {
       scheduleRetry(key);
     }
   } else if (unsyncedValue(key) === mine) {
     // Copie de l'ancien code que le cloud a dépassée : mise de côté
-    if (outcome.stored !== mine && base === null) setAside(key, mine);
+    if (outcome.stored !== mine && base === null) setAside(key, mine, 'ancien-code');
     clearUnsynced(key, mine);
     if (outcome.stored !== null && readItem(key) !== outcome.stored) applyLocal(key, outcome.stored);
   } else {
@@ -296,6 +349,11 @@ if (typeof window !== 'undefined') {
   });
   window.addEventListener('pagehide', flushPendingWrites);
   window.addEventListener('online', syncAll);
+  try {
+    restoreRefused();
+  } catch {
+    // stockage indisponible
+  }
   syncAll();
 }
 

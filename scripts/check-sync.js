@@ -89,7 +89,7 @@ docEl.visibilityState = 'visible';
 globalThis.document = docEl;
 
 const { serverWrite, silentWrite, notifyAll } = await import('firebase/firestore');
-const { useLocalStorage, writeStoredValue } = await import('../src/hooks/useLocalStorage.js');
+const { useLocalStorage, writeStoredValue, restoreRefused } = await import('../src/hooks/useLocalStorage.js');
 const F = globalThis.__fs;
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -304,6 +304,54 @@ await test('document absent du cloud : la copie locale y est mise (création, re
   await wait(20);
   assert.deepEqual(cloud('planner_ideas').value, ['idée']);
   assert.equal(cloud('planner_ideas').rev, 1);
+});
+
+await test('règles d’avant (planner_backups refusé) : l’écriture passe quand même', async () => {
+  reset();
+  F.rules = 'old';
+  serverWrite('planner', K, { v: JSON.stringify({ tasks: [task('a')] }) }); // écrit par l'ancien code
+  store.set(K, JSON.stringify({ tasks: [task('a')] }));
+  const [, set] = useLocalStorage(K, { tasks: [] });
+  await wait(10);
+  set({ tasks: [task('a', { done: true })] });
+  await settle();
+  assert.equal(cloud().value.tasks[0].done, true);
+  assert.equal(store.has(`planner_conflict:${K}`), false);
+  assert.equal(store.has(`planner_unsynced:${K}`), false);
+  assert.deepEqual(backups(), []); // refusée, sans conséquence
+});
+
+await test('modifications refusées le 9 décembre : reprises au lancement', async () => {
+  reset();
+  F.rules = 'old';
+  // Cloud resté sur la version d'avant (sans numéro), copie refusée mise de côté ici
+  serverWrite('planner', K, { v: JSON.stringify({ tasks: [task('a'), task('b')] }) });
+  store.set(K, JSON.stringify({ tasks: [task('a'), task('b')] }));
+  const refused = JSON.stringify({ tasks: [task('a', { done: true }), task('b'), task('c')] });
+  store.set(`planner_conflict:${K}`, JSON.stringify({ at: '2026-12-09T09:00:00.000Z', v: refused }));
+  // Une copie de l'ancien code dépassée (avec « reason ») et une d'avant l'incident : laissées
+  const Q = 'planner_conflict:planner_quests';
+  const I = 'planner_conflict:planner_ideas';
+  store.set(Q, JSON.stringify({ at: '2026-12-09T09:00:00.000Z', v: '[]', reason: 'ancien-code' }));
+  store.set(I, JSON.stringify({ at: '2026-12-01T09:00:00.000Z', v: '[]' }));
+  restoreRefused();
+  window.dispatchEvent(new Event('online'));
+  await wait(20);
+  const state = () => cloud().value.tasks.map((t) => [t.id, t.done]);
+  assert.deepEqual(state(), [['a', true], ['b', false], ['c', false]]);
+  assert.deepEqual(local(), cloud().value);
+  assert.equal(store.has(`planner_conflict:${K}`), false);
+  assert.ok(store.has(`planner_conflict_repris:${K}`));
+  assert.ok(store.has(Q));
+  assert.ok(store.has(I));
+
+  // Deuxième appareil, après le premier : le cloud gagne, ce qui manque s'ajoute
+  const later = JSON.stringify({ tasks: [task('a'), task('d')] });
+  store.set(`planner_conflict:${K}`, JSON.stringify({ at: '2026-12-09T10:00:00.000Z', v: later }));
+  restoreRefused();
+  window.dispatchEvent(new Event('online'));
+  await wait(20);
+  assert.deepEqual(state(), [['a', true], ['b', false], ['c', false], ['d', false]]);
 });
 
 if (failures) {
