@@ -1064,8 +1064,8 @@
 
 .hunt-view-badge {
   position: absolute;
-  top: 2px;
-  right: 4px;
+  top: -7px;
+  right: -3px;
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
@@ -3135,4 +3135,496 @@
   font-size: 0.72rem;
   text-align: center;
   color: var(--text-tertiary);
+}
+
+/* ══ Recherche liée au filtre, tri, partage, reliques, Plus ou moins, calendrier ══ */
+
+.hunt-filter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  min-width: 0;
+  padding-inline: 0.25rem;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.hunt-filter-count {
+  padding: 0 0.28rem;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  color: var(--text-tertiary);
+  font-size: 0.66rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.hunt-filter.active .hunt-filter-count {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+}
+
+.hunt-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  flex: none;
+  margin-right: -0.35rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: none;
+  color: var(--text-tertiary);
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.hunt-sort.on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+
+.hunt-empty-link {
+  display: block;
+  margin: 0.6rem auto 0;
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-card);
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hunt-share {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.6rem;
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hunt-share:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+/* Bandeau : boss (ou relique), quiz, Plus ou moins */
+.hunt-mini:has(.hunt-mini-pm) {
+  grid-template-columns: 1.5fr 1fr auto;
+}
+
+.hunt-mini-pm svg {
+  color: #30d158;
+  flex: none;
+}
+
+.hunt-mini-pm.done svg {
+  color: var(--success);
+}
+
+.hunt-mini-pm .hunt-mini-label {
+  font-variant-numeric: tabular-nums;
+}
+
+.hunt-mini-boss.has-relic {
+  border-color: color-mix(in srgb, #ffcc00 55%, var(--border));
+  background: color-mix(in srgb, #ffcc00 10%, var(--bg-card));
+}
+
+.hunt-mini-boss.has-relic svg {
+  color: #ff9f0a;
+  flex: none;
+}
+
+.tcg-fired li.relic {
+  background: color-mix(in srgb, #30d158 16%, transparent);
+  color: #30d158;
+}
+
+/* Reliques */
+.relic-choice {
+  padding: 0.9rem 1rem;
+  margin-bottom: 0.75rem;
+  border: 1.5px solid color-mix(in srgb, #ffcc00 55%, var(--border));
+  border-radius: var(--radius-lg);
+  background:
+    radial-gradient(120% 160% at 100% 0%, color-mix(in srgb, #ffcc00 16%, transparent), transparent 60%),
+    var(--bg-card);
+}
+
+.relic-choice-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-size: 1rem;
+  color: var(--text-primary);
+}
+
+.relic-choice-title svg {
+  color: #ff9f0a;
+}
+
+.relic-choice-sub {
+  margin: 0.3rem 0 0.7rem;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.relic-offer,
+.relic-shelf {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.relic-offer {
+  margin: 0;
+}
+
+.relic {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  width: 100%;
+  height: 100%;
+  padding: 0.65rem 0.7rem;
+  border: 1px solid color-mix(in srgb, #ffcc00 40%, var(--border));
+  border-radius: var(--radius);
+  background: var(--bg-card);
+  font-family: inherit;
+  text-align: left;
+  transition: border-color 0.2s, transform 0.15s;
+}
+
+button.relic {
+  cursor: pointer;
+}
+
+button.relic:hover {
+  transform: translateY(-2px);
+  border-color: #ffcc00;
+}
+
+.relic-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.relic-name svg {
+  color: #ff9f0a;
+}
+
+.relic-desc {
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.relic-empty {
+  margin: 0 0 0.75rem;
+  font-size: 0.8rem;
+  color: var(--text-tertiary);
+}
+
+/* Plus ou moins */
+.pm {
+  padding: 0.9rem 1rem;
+  margin-bottom: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
+}
+
+.pm-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.pm-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-size: 1rem;
+  color: var(--text-primary);
+}
+
+.pm-title svg {
+  color: #30d158;
+}
+
+.pm-score {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.pm-hint,
+.pm-total {
+  margin: 0.3rem 0 0.6rem;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--text-tertiary);
+}
+
+.pm-total {
+  margin: 0.6rem 0 0;
+}
+
+.pm-last {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  margin: 0.5rem 0 0.2rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.pm-last svg {
+  flex: none;
+  margin-top: 0.1rem;
+}
+
+.pm-last.ok {
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+}
+
+.pm-last.ok svg {
+  color: var(--success);
+}
+
+.pm-last.ko {
+  background: color-mix(in srgb, #ff453a 12%, transparent);
+}
+
+.pm-last.ko svg {
+  color: #ff453a;
+}
+
+.pm-last strong {
+  color: var(--text-primary);
+}
+
+.pm-end {
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.pm-duel {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.pm-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.7rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  text-align: center;
+}
+
+.pm-card.mystery {
+  border-style: dashed;
+  border-color: color-mix(in srgb, #30d158 45%, var(--border));
+}
+
+.pm-card img {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+}
+
+.pm-card strong {
+  font-size: 0.85rem;
+  line-height: 1.3;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.pm-desc {
+  font-size: 0.72rem;
+  line-height: 1.3;
+  color: var(--text-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.pm-views {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.pm-card.mystery .pm-views {
+  color: #30d158;
+}
+
+.pm-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+
+.pm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  padding: 0.6rem;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pm-btn.up:hover {
+  border-color: var(--success);
+}
+
+.pm-btn.down:hover {
+  border-color: #ff453a;
+}
+
+.pm-btn.up svg {
+  color: var(--success);
+}
+
+.pm-btn.down svg {
+  color: #ff453a;
+}
+
+/* Calendrier de chasse (Album) */
+.cal {
+  margin-bottom: 1rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
+}
+
+.cal-sum {
+  margin: 0 0 0.55rem;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+
+.cal-sum strong {
+  color: var(--text-primary);
+}
+
+.cal-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 3px;
+}
+
+.cal-week {
+  display: grid;
+  grid-template-rows: repeat(7, 1fr);
+  gap: 3px;
+}
+
+.cal-day {
+  display: block;
+  aspect-ratio: 1;
+  border-radius: 3px;
+  background: var(--bg-hover);
+}
+
+.cal-day.l1 {
+  background: color-mix(in srgb, #30d158 35%, var(--bg-hover));
+}
+
+.cal-day.l2 {
+  background: color-mix(in srgb, #30d158 55%, var(--bg-hover));
+}
+
+.cal-day.l3 {
+  background: color-mix(in srgb, #30d158 78%, var(--bg-hover));
+}
+
+.cal-day.l4 {
+  background: #30d158;
+}
+
+.cal-day.lx {
+  background: none;
+}
+
+/* Avant la première capture : à peine visible */
+.cal-day.lpre {
+  background: color-mix(in srgb, var(--bg-hover) 35%, transparent);
+}
+
+.cal-day.today {
+  outline: 1.5px solid var(--text-primary);
+  outline-offset: -1px;
+}
+
+.cal-legend {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  margin: 0.5rem 0 0;
+  font-size: 0.68rem;
+  color: var(--text-tertiary);
+}
+
+.cal-legend .cal-day {
+  width: 10px;
+}
+
+.cal-legend .cal-day:first-child {
+  margin-left: 0.3rem;
+}
+
+.cal-legend .cal-day:last-child {
+  margin-right: 0.3rem;
 }

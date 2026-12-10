@@ -2,9 +2,9 @@
 // série à une capture par jour, défi, atouts, albums, saisons, économie complète.
 // Usage : npm run check:wiki
 //         npm run check:wiki -- sauvegarde.json   (rejoue aussi une vraie sauvegarde :
-//         { cards, bonus, commune, caught, research, chests, atouts }, lecture seule)
+//         { cards, bonus, commune, caught, research, chests, atouts, quiz, avent, reliques, plusmoins }, lecture seule)
 import { readFileSync } from 'node:fs';
-import { addDays, isDrawCard, streakOf } from '../src/data/wikimasters.js';
+import { addDays, captureDays, isDrawCard, streakHistory, streakOf } from '../src/data/wikimasters.js';
 import { ACHIEVEMENTS, buildContext } from '../src/data/wikiAchievements.js';
 import { ATOUTS, loadoutOn, slotsOf } from '../src/data/wikiAtouts.js';
 import { defiResults, modifierOf } from '../src/data/wikiDefi.js';
@@ -16,6 +16,8 @@ import { levelOf, weekOf } from '../src/data/wikimasters.js';
 import { bossOf } from '../src/data/wikiBoss.js';
 import { QUIZ_SIZE, clueOf, quizOf } from '../src/data/wikiQuiz.js';
 import { aventBoard } from '../src/data/wikiAvent.js';
+import { RELICS, relicBoard, relicOffer, relicsOn } from '../src/data/wikiRelics.js';
+import { PM_LENGTH, plusMoinsBoard, plusMoinsOf, pmRun } from '../src/data/wikiPlusMoins.js';
 
 const errors = [];
 const check = (cond, msg) => cond || errors.push(msg);
@@ -30,6 +32,7 @@ const unique = (list, what) => {
 unique(ACHIEVEMENTS.map((a) => a.id), 'Succès');
 unique(ATOUTS.map((a) => a.id), 'Atouts');
 unique(RESEARCH.map((r) => r.id), 'Recherches');
+unique(RELICS.map((r) => r.id), 'Reliques');
 for (const r of RESEARCH) check(!r.requires || RESEARCH.some((x) => x.id === r.requires), `Recherche ${r.id} : prérequis inconnu`);
 
 // ── Données factices : 20 jours, 5 cartes par jour + une carte commune ──
@@ -61,6 +64,10 @@ const hole = { ...one };
 delete hole[cards.find((c) => c.date === addDays(T0, 10)).id];
 check(streakOf(cards, hole, today) === 8, `Série trouée : ${streakOf(cards, hole, today)} au lieu de 8`);
 check(streakOf(cards, hole, today, true) === 18, `Série avec gel : ${streakOf(cards, hole, today, true)} au lieu de 18`);
+// Le record suit les mêmes règles que la série affichée (gel compris)
+const holeDays = captureDays(cards, hole);
+check(streakHistory(holeDays, true).best === 18, `Record avec gel : ${streakHistory(holeDays, true).best} au lieu de 18`);
+check(streakHistory(holeDays).best === 10, `Record sans gel : ${streakHistory(holeDays).best} au lieu de 10`);
 
 // Défi : la carte commune compte le jour même seulement
 const communes = cards.filter((c) => c.commune);
@@ -98,6 +105,31 @@ check(adv.opened === 1 && adv.cases.length === 24 && adv.toOpen === 0, 'Avent');
 // Divisions
 check(divisionIndex(0) === 0 && divisionIndex(DIVISIONS.at(-1).min) === DIVISIONS.length - 1, 'Divisions');
 
+// Reliques : trois choix déterministes, jamais une relique déjà possédée ; actives à partir du jour choisi
+const w0 = weekOf(today);
+const offer = relicOffer(w0, {});
+check(offer.length === 3 && JSON.stringify(offer) === JSON.stringify(relicOffer(w0, {})), 'Reliques : offre non déterministe ou incomplète');
+check(!relicOffer(w0, { x: { id: offer[0].id, on: today } }).some((r) => r.id === offer[0].id), 'Reliques : une relique possédée est reproposée');
+check(relicsOn({ a: { id: 'plume', on: addDays(T0, 5) } }, addDays(T0, 4)).length === 0, 'Reliques : active avant le jour du choix');
+check(relicsOn({ a: { id: 'plume', on: addDays(T0, 5) } }, addDays(T0, 5)).length === 1, 'Reliques : inactive le jour du choix');
+const rb = relicBoard({ picks: { [w0]: { id: 'plume', on: today } }, killedWeeks: [w0, addDays(w0, -7)] });
+check(rb.pending.length === 1 && rb.week === addDays(w0, -7), 'Reliques : boss vaincu sans relique non proposé');
+
+// Plus ou moins : suite déterministe, cartes capturées avant le jour, vues différentes d'une carte à la suivante
+const pmCaught = Object.fromEntries(cards.map((c) => [c.id, c.date]));
+const pmSeq = plusMoinsOf(today, cards, pmCaught);
+check(pmSeq.length === PM_LENGTH + 1, `Plus ou moins : ${pmSeq.length} cartes au lieu de ${PM_LENGTH + 1}`);
+check(pmSeq.every((c) => pmCaught[c.id] < today), 'Plus ou moins : carte capturée aujourd’hui dans la suite');
+check(pmSeq.every((c, i) => i === 0 || c.views !== pmSeq[i - 1].views), 'Plus ou moins : deux vues égales à la suite');
+check(JSON.stringify(plusMoinsOf(today, cards, pmCaught).map((c) => c.id)) === JSON.stringify(pmSeq.map((c) => c.id)), 'Plus ou moins non déterministe');
+check(plusMoinsOf(today, cards, {}).length === 0, 'Plus ou moins sans cartes capturées');
+const r1 = pmRun([true, true, false]);
+check(r1.score === 2 && r1.over && !r1.perfect, 'Plus ou moins : partie perdue');
+check(pmRun(Array(PM_LENGTH).fill(true)).perfect, 'Plus ou moins : partie parfaite');
+check(!pmRun([true]).over, 'Plus ou moins : partie en cours terminée');
+const pmb = plusMoinsBoard({ [today]: [true, true, false], [addDays(today, -1)]: Array(PM_LENGTH).fill(true) }, today);
+check(pmb.correct === 2 + PM_LENGTH && pmb.best === PM_LENGTH && pmb.perfect === 1, 'Plus ou moins : bilan');
+
 // Économie complète : vide, tout capturé, avec atouts ; succès évaluables
 const fx = effectsOf({});
 for (const [label, caught, lo] of [
@@ -114,6 +146,16 @@ for (const [label, caught, lo] of [
     if (label === 'avec atouts') {
       const plain = computeEconomy({ cards, caught, opened: {}, fx, today });
       check(econ.xp > plain.xp, 'Les atouts équipés ne rapportent rien');
+      // Une relique choisie au début rapporte ; choisie après toutes les captures, elle ne réécrit pas le passé
+      const early = computeEconomy({ cards, caught, opened: {}, fx, today, relics: { [w0]: { id: 'plume', on: T0 } } });
+      const late = computeEconomy({ cards, caught, opened: {}, fx, today: addDays(today, 1), relics: { [w0]: { id: 'plume', on: addDays(today, 1) } } });
+      const lateRef = computeEconomy({ cards, caught, opened: {}, fx, today: addDays(today, 1) });
+      check(early.xp > plain.xp, 'La relique Plume d’oie ne rapporte rien');
+      check(late.xp === lateRef.xp, 'Une relique réécrit les captures d’avant son choix');
+      const purse = computeEconomy({ cards, caught, opened: {}, fx, today, relics: { [w0]: { id: 'bourse', on: T0 } } });
+      check(purse.points === plain.points + 2 * plain.defis.count, 'Bourse de cuir : points des défis');
+      const withPm = computeEconomy({ cards, caught, opened: {}, fx, today, plusmoins: { [today]: [true, true, false] } });
+      check(withPm.xp > plain.xp, 'Plus ou moins ne rapporte rien');
     }
     console.log(`  ${label} : ${econ.xp} XP, niveau ${levelOf(econ.xp)}, ${econ.points} pts, division ${DIVISIONS[econ.season.division].name}`);
   } catch (e) {
@@ -129,13 +171,24 @@ if (file) {
   const real = [...(s.cards ?? []), ...(s.bonus ?? []), ...commune];
   const rfx = effectsOf(s.research?.unlocked ?? {});
   const realToday = Object.values(s.caught ?? {}).sort().at(-1) ?? today;
-  const econ = computeEconomy({ cards: real, caught: s.caught ?? {}, opened: s.chests ?? {}, fx: rfx, today: realToday, loadouts: s.atouts ?? {} });
+  const econ = computeEconomy({
+    cards: real,
+    caught: s.caught ?? {},
+    opened: s.chests ?? {},
+    fx: rfx,
+    today: realToday,
+    loadouts: s.atouts ?? {},
+    quiz: s.quiz ?? {},
+    avent: s.avent ?? {},
+    relics: s.reliques ?? {},
+    plusmoins: s.plusmoins ?? {},
+  });
   const ctx = buildContext({ cards: real, caught: s.caught ?? {}, level: levelOf(econ.xp), fx: rfx, econ, research: s.research?.unlocked ?? {} });
   const done = ACHIEVEMENTS.filter((a) => a.check(ctx).done);
   console.log(
     `  sauvegarde : ${econ.xp} XP (niveau ${levelOf(econ.xp)}), ${econ.points} pts, série ${streakOf(real, s.caught, realToday, rfx.freeze)} (record ${econ.bestStreak}),`,
     `division ${DIVISIONS[econ.season.division].name} (${econ.season.points} pts), ${econ.atouts.unlocked.length} atouts, ${econ.atouts.slots} emplacement(s),`,
-    `${econ.albums.pages} pages d’album, ${done.length}/${ACHIEVEMENTS.length} succès`,
+    `${econ.albums.pages} pages d’album, ${econ.boss.kills} boss vaincus (${econ.relics.pending.length} relique(s) à choisir), ${done.length}/${ACHIEVEMENTS.length} succès`,
   );
 }
 

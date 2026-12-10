@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Lock, LockOpen, Plus, Spade, Wand2, X } from 'lucide-react';
 import { ATOUTS, SLOT_STEPS, atoutById } from '../../data/wikiAtouts';
+import { RelicShelf } from './RelicsPanel';
 
 // atouts : econ.atouts ({ unlocked, slots, today, stats }) ; locked : une capture a
-// déjà eu lieu aujourd'hui, l'équipement est figé jusqu'à demain
-export default function AtoutsView({ atouts, modifier, locked, onSave }) {
+// déjà eu lieu aujourd'hui, l'équipement est figé jusqu'à demain ; relics : econ.relics
+export default function AtoutsView({ atouts, relics, modifier, locked, onSave }) {
   const [draft, setDraft] = useState(null); // équipement en cours de modification
   const equipped = draft ?? atouts.today.filter((id) => atouts.unlocked.includes(id)).slice(0, atouts.slots);
   const dirty = draft !== null;
@@ -107,6 +108,8 @@ export default function AtoutsView({ atouts, modifier, locked, onSave }) {
           );
         })}
       </ul>
+
+      <RelicShelf relics={relics} />
     </div>
   );
 }

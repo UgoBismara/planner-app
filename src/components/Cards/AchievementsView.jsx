@@ -1,6 +1,8 @@
 import {
   ALargeSmall,
+  ArrowUpDown,
   Atom,
+  Amphora,
   Award,
   Boxes,
   CalendarCheck,
@@ -161,6 +163,12 @@ const ICONS = {
   blitz: Zap,
   quizrun7: Library,
   star: Star,
+  relic1: Amphora,
+  relic5: Amphora,
+  'relic-all': Landmark,
+  pm5: ArrowUpDown,
+  pm100: ArrowUpDown,
+  oracle: Sparkles,
 };
 
 const fmtDate = (iso) =>

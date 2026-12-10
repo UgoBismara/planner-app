@@ -140,6 +140,11 @@ export function buildContext({ cards, caught, level, fx, econ, research = {} }) 
     avent: econ.advent.openedThisYear,
     aventJackpot: econ.advent.cases.some((c) => c.opened && c.loot.jackpot),
     ghostWins: econ.season.ghostWins,
+    relics: econ.relics.owned.length,
+    relicsTotal: econ.relics.total,
+    pmCorrect: econ.plusMoins.correct,
+    pmBest: econ.plusMoins.best,
+    pmPerfect: econ.plusMoins.perfect,
     research: Object.keys(research).length,
     researchTotal: RESEARCH.length,
   };
@@ -243,6 +248,11 @@ export const ACHIEVEMENTS = [
   { id: 'ghost1', group: 'events', name: 'Plus fort que mon ombre', desc: 'Battre ton rival fantôme sur une semaine', check: (x) => atLeast(x.ghostWins, 1) },
   { id: 'ghost4', group: 'events', name: 'Toujours mieux', desc: 'Battre ton rival fantôme 4 semaines', check: (x) => atLeast(x.ghostWins, 4) },
   { id: 'avent12', group: 'events', name: 'Mi-chemin de l’Avent', desc: 'Ouvrir 12 cases du calendrier de l’Avent', check: (x) => atLeast(x.avent, 12) },
+  { id: 'relic1', group: 'events', name: 'Butin de boss', desc: 'Choisir ta première relique', check: (x) => atLeast(x.relics, 1) },
+  { id: 'relic5', group: 'events', name: 'Cabinet de curiosités', desc: 'Posséder 5 reliques', check: (x) => atLeast(x.relics, 5) },
+  { id: 'relic-all', group: 'events', name: 'Musée', desc: 'Posséder toutes les reliques', check: (x) => atLeast(x.relics, x.relicsTotal) },
+  { id: 'pm5', group: 'events', name: 'Flair statistique', desc: '5 bonnes réponses d’affilée au Plus ou moins', check: (x) => atLeast(x.pmBest, 5) },
+  { id: 'pm100', group: 'events', name: 'Statisticien', desc: '100 bonnes réponses au Plus ou moins', check: (x) => atLeast(x.pmCorrect, 100) },
   { id: 'avent24', group: 'events', name: 'Esprit de Noël', desc: 'Ouvrir les 24 cases du calendrier de l’Avent', check: (x) => atLeast(x.avent, 24) },
 
   { id: 'lvl5', group: 'growth', name: 'Montée en grade', desc: 'Atteindre le niveau 5', check: (x) => atLeast(x.level, 5) },
@@ -272,5 +282,6 @@ export const ACHIEVEMENTS = [
   { id: 'blitz', group: 'secret', hidden: true, name: 'Blitzkrieg', desc: 'Vaincre un boss en 3 jours ou moins', check: (x) => flag(x.fastKill) },
   { id: 'quizrun7', group: 'secret', hidden: true, name: 'Encyclopédie vivante', desc: '7 quiz parfaits d’affilée', check: (x) => atLeast(x.quizRun, 7) },
   { id: 'star', group: 'secret', hidden: true, name: 'Étoile du sommet', desc: 'Trouver l’étoile dans le calendrier de l’Avent', check: (x) => flag(x.aventJackpot) },
+  { id: 'oracle', group: 'secret', hidden: true, name: 'Oracle', desc: 'Une partie parfaite au Plus ou moins', check: (x) => atLeast(x.pmPerfect, 1) },
   { id: 'misc10', group: 'secret', hidden: true, name: 'Inclassable', desc: 'Capturer 10 cartes sans thème (Divers)', check: (x) => atLeast(x.theme('misc'), 10) },
 ];

@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Amphora,
+  ArrowDownWideNarrow,
+  ArrowUpDown,
   Brain,
   Check,
   ChevronRight,
@@ -17,6 +20,7 @@ import {
   Package,
   RotateCcw,
   Search,
+  Share2,
   Shuffle,
   Skull,
   Sparkle,
@@ -40,6 +44,10 @@ import SeasonPanel from './SeasonPanel';
 import BossPanel from './BossPanel';
 import QuizPanel from './QuizPanel';
 import AventPanel from './AventPanel';
+import PlusMoinsPanel from './PlusMoinsPanel';
+import { RelicChoice } from './RelicsPanel';
+import { RELICS_KEY, relicById } from '../../data/wikiRelics';
+import { PM_KEY, PM_LENGTH, plusMoinsOf, pmRight, pmRun } from '../../data/wikiPlusMoins';
 import { QUIZ_KEY, QUIZ_SIZE, quizOf } from '../../data/wikiQuiz';
 import { AVENT_KEY } from '../../data/wikiAvent';
 import { EMPTY_RESEARCH, RESEARCH_KEY, effectsOf, pointsSpent } from '../../data/wikiResearch';
@@ -89,8 +97,12 @@ const FILTERS = [
 const todayIso = () =>
   new Intl.DateTimeFormat('fr-CA', { timeZone: 'Europe/Paris' }).format(new Date());
 
+// Partage façon Wordle : une case par carte du tirage, couleur de sa rareté si capturée
+const RARITY_EMOJI = { common: '🟩', uncommon: '🟦', rare: '🟪', epic: '🟧', legendary: '🟨' };
+
 function dayLabel(iso, today) {
   if (iso === 'bonus') return 'Cartes bonus';
+  if (iso === 'xp') return 'Les plus rentables d’abord';
   if (iso === today) return "Aujourd'hui";
   const d = new Date(`${iso}T12:00:00`);
   const y = new Date(`${today}T12:00:00`);
@@ -151,12 +163,21 @@ export default function CardsBoard() {
   const [aventRaw] = useLocalStorage(AVENT_KEY, {});
   const [aventNow, setAventNow] = useState({});
   const avent = { ...(aventRaw ?? {}), ...aventNow };
+  // Reliques choisies ({ [semaine]: { id, on } }) et parties de « Plus ou moins »
+  // ({ [date]: [true, false…] }) ; *Now : affiché sans attendre Firestore
+  const [relicsRaw] = useLocalStorage(RELICS_KEY, {});
+  const [relicsNow, setRelicsNow] = useState({});
+  const relics = { ...(relicsRaw ?? {}), ...relicsNow };
+  const [pmRaw] = useLocalStorage(PM_KEY, {});
+  const [pmNow, setPmNow] = useState({});
+  const plusmoins = { ...(pmRaw ?? {}), ...pmNow };
   const [busy, setBusy] = useState(false); // recherche ou relance en cours
   const [query, setQuery] = useState('');
   const [bonusState, setBonusState] = useState('idle'); // idle | drawing | error
   const [dailyState, setDailyState] = useState('idle'); // idle | drawing | error
   const [view, setView] = useState('cards'); // cards | research | achievements
   const [filter, setFilter] = useState('todo');
+  const [sort, setSort] = useState('day'); // day | xp
   const [copiedId, setCopiedId] = useState(null);
   const [toast, setToast] = useState(null);
   const copiedTimer = useRef(null);
@@ -170,9 +191,14 @@ export default function CardsBoard() {
 
   const fx = effectsOf(research.unlocked);
   const target = CARDS_PER_DAY + fx.extraCards; // cartes du jour à tirer
-  const rerollsLeft = Math.max(0, fx.rerollsPerDay - (research.rerolls[today] ?? 0));
 
-  const econ = computeEconomy({ cards, caught, opened, fx, today, loadouts, quiz, avent });
+  const econ = computeEconomy({ cards, caught, opened, fx, today, loadouts, quiz, avent, relics, plusmoins });
+  // Relances : recherches du Labo + relique « Dé pipé »
+  const rerollsMax = fx.rerollsPerDay + econ.relics.rerolls;
+  const rerollsLeft = Math.max(0, rerollsMax - (research.rerolls[today] ?? 0));
+  const pmSeq = plusMoinsOf(today, cards, caught);
+  const pmToday = plusmoins[today] ?? [];
+  const pmLeft = pmSeq.length && !pmRun(pmToday).over ? 1 : 0;
   const questions = quizOf(today, cards, caught);
   const quizToday = quiz[today] ?? [];
   const quizLeft = questions.length ? QUIZ_SIZE - quizToday.filter(Boolean).length : 0;
@@ -181,7 +207,8 @@ export default function CardsBoard() {
   const level = levelOf(xp);
   const levelStart = xpForLevel(level);
   const levelEnd = xpForLevel(level + 1);
-  const streak = streakOf(daily, caught, today, fx.freeze);
+  // Toutes les cartes comptent (tirage, commune, bonus) : une capture tient la série
+  const streak = streakOf(cards, caught, today, fx.freeze);
 
   const achContext = buildContext({ cards, caught, level, today, fx, econ, research: research.unlocked });
   const achResults = Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a.check(achContext)]));
@@ -441,6 +468,72 @@ export default function CardsBoard() {
     showToast({ kind: c.loot.jackpot ? 'level' : 'bonus', text: `${c.loot.label} ! ${gain}` }, 3000);
   };
 
+  // Relique : une par boss vaincu, choix définitif. Firestore relu avant d'écrire
+  // (un autre appareil a pu choisir entre-temps)
+  const pickRelic = (week, id) => {
+    if (relics[week]) return;
+    const entry = { id, on: today };
+    setRelicsNow((prev) => ({ ...prev, [week]: entry }));
+    writeStoredValue(RELICS_KEY, (base) => {
+      const b = base ?? {};
+      if (b[week] || Object.values(b).some((p) => p?.id === id)) return null;
+      return { ...b, [week]: entry };
+    });
+    showToast({ kind: 'level', text: `Relique obtenue : ${relicById(id).name}` }, 3000);
+  };
+
+  // Plus ou moins : une réponse par manche, définitive
+  const answerPm = (up) => {
+    if (!pmSeq.length || pmRun(pmToday).over) return;
+    const i = pmToday.length;
+    const ok = pmRight(pmSeq[i], pmSeq[i + 1], up);
+    const list = [...pmToday, ok];
+    setPmNow((prev) => ({ ...prev, [today]: list }));
+    writeStoredValue(PM_KEY, (base) => {
+      const b = base ?? {};
+      const cur = b[today] ?? [];
+      if (cur.length !== i) return null; // manche déjà jouée sur un autre appareil
+      return { ...b, [today]: [...cur, ok] };
+    });
+    const run = pmRun(list);
+    showToast(
+      ok
+        ? { kind: run.perfect ? 'level' : 'quest', text: run.perfect ? 'Partie parfaite au Plus ou moins !' : `Bien vu ! ${run.score}/${PM_LENGTH}` }
+        : { kind: 'research', text: `Raté… ${run.score} bonne${run.score > 1 ? 's' : ''} réponse${run.score > 1 ? 's' : ''}` },
+    );
+  };
+
+  // Résumé de la journée à partager, façon Wordle (feuille de partage sur mobile,
+  // presse-papiers sinon)
+  const shareDay = async () => {
+    const date = new Date(`${today}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+    const grid = todayCards.map((c) => (caught[c.id] ? RARITY_EMOJI[rarityOf(c).id] ?? '🟩' : '⬛')).join('');
+    const extras = [];
+    if (quizToday.some(Boolean)) extras.push(`🧠 ${quizToday.filter((a) => a?.ok).length}/${QUIZ_SIZE}`);
+    if (pmToday.length) extras.push(`📈 ${pmRun(pmToday).score}/${PM_LENGTH}`);
+    extras.push(bossNow.killedOn ? '💀 boss vaincu' : `💀 ${Math.min(99, Math.round((bossNow.dealt / bossNow.boss.hp) * 100))} %`);
+    const text = [
+      `${GAME_NAME} · ${date}`,
+      `🔥 ${streak} · niv. ${level} · ${division.name}`,
+      `${grid}${defiDone ? ' ⚔️' : ''}`,
+      extras.join(' · '),
+    ].join('\n');
+    if (navigator.share && window.matchMedia('(pointer: coarse)').matches) {
+      try {
+        await navigator.share({ text });
+        return;
+      } catch (e) {
+        if (e?.name === 'AbortError') return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast({ kind: 'quest', text: 'Résumé copié, prêt à coller' });
+    } catch {
+      showToast({ kind: 'research', text: 'Copie impossible sur ce navigateur' });
+    }
+  };
+
   // Relance : une carte du jour non capturée est remplacée par un nouveau tirage
   const reroll = async (card) => {
     if (busy || rerollsLeft <= 0) return;
@@ -452,7 +545,7 @@ export default function CardsBoard() {
       await writeStoredValue(RESEARCH_KEY, (base) => {
         const b = { ...EMPTY_RESEARCH, ...(base ?? {}) };
         const n = b.rerolls[today] ?? 0;
-        if (n >= fx.rerollsPerDay) return null;
+        if (n >= rerollsMax) return null;
         used = true;
         // Seul le compteur du jour est gardé
         return { ...b, rerolls: { [today]: n + 1 } };
@@ -500,7 +593,7 @@ export default function CardsBoard() {
     setCaught(next);
 
     const r = rarityOf(card);
-    const after = computeEconomy({ cards, caught: next, opened, fx, today, loadouts });
+    const after = computeEconomy({ cards, caught: next, opened, fx, today, loadouts, quiz, avent, relics, plusmoins });
     const gain = after.xp - xp;
     const newLevel = levelOf(after.xp);
     const dayCards = daily.filter((c) => c.date === card.date);
@@ -569,25 +662,32 @@ export default function CardsBoard() {
     }
   }, [opening, level]);
 
-  // Une recherche porte sur toute la collection, quel que soit le filtre
+  // La recherche porte sur le filtre choisi : « À capturer » ne cherche que parmi
+  // les cartes à capturer. Chaque filtre affiche son nombre de résultats.
   const q = norm(query.trim());
-  const visible = cards.filter((c) => {
-    if (q) return norm(c.title).includes(q) || norm(c.description).includes(q);
-    if (filter === 'todo') return !caught[c.id];
-    if (filter === 'caught') return caught[c.id];
-    return true;
-  });
+  const matches = q ? cards.filter((c) => norm(c.title).includes(q) || norm(c.description).includes(q)) : cards;
+  const inFilter = (f) => (c) => (f === 'todo' ? !caught[c.id] : f === 'caught' ? Boolean(caught[c.id]) : true);
+  const filterCounts = Object.fromEntries(FILTERS.map((f) => [f.id, matches.filter(inFilter(f.id)).length]));
+  const visible = matches.filter(inFilter(filter));
+  const filterLabel = FILTERS.find((f) => f.id === filter).label;
+  // XP des cartes affichées, calculée une fois (tri et affichage)
+  const xpOf = new Map(visible.map((c) => [c.id, cardXp(c, econ, fx, today)]));
 
-  // Regroupe par jour de tirage, le plus récent en haut
   const days = [];
-  for (const c of visible) {
-    const key = c.bonus ? 'bonus' : c.date;
-    const group = days.find((d) => d.date === key);
-    if (group) group.cards.push(c);
-    else days.push({ date: key, cards: [c] });
+  if (sort === 'xp') {
+    // Tri par XP : une seule liste, la plus rentable en haut
+    if (visible.length) days.push({ date: 'xp', cards: [...visible].sort((a, b) => xpOf.get(b.id).xp - xpOf.get(a.id).xp) });
+  } else {
+    // Regroupe par jour de tirage, le plus récent en haut
+    for (const c of visible) {
+      const key = c.bonus ? 'bonus' : c.date;
+      const group = days.find((d) => d.date === key);
+      if (group) group.cards.push(c);
+      else days.push({ date: key, cards: [c] });
+    }
+    // Bonus en tête, puis du jour le plus récent au plus ancien
+    days.sort((a, b) => (a.date === 'bonus' ? -1 : b.date === 'bonus' ? 1 : b.date.localeCompare(a.date)));
   }
-  // Bonus en tête, puis du jour le plus récent au plus ancien
-  days.sort((a, b) => (a.date === 'bonus' ? -1 : b.date === 'bonus' ? 1 : b.date.localeCompare(a.date)));
 
   const collection = RARITIES.map((r) => ({
     ...r,
@@ -656,7 +756,7 @@ export default function CardsBoard() {
 
       <div className="hunt-views" role="tablist">
         {VIEWS.map((v) => {
-          const badge = v.id === 'quests' ? chestsToOpen.length + econ.advent.toOpen + quizLeft : 0;
+          const badge = v.id === 'quests' ? chestsToOpen.length + econ.advent.toOpen + quizLeft + pmLeft + econ.relics.pending.length : 0;
           return (
             <button
               key={v.id}
@@ -667,7 +767,7 @@ export default function CardsBoard() {
             >
               {v.label}
               {badge > 0 && (
-                <span className="hunt-view-badge" aria-label={`${badge} chose${badge > 1 ? 's' : ''} à faire (coffres, quiz, Avent)`}>
+                <span className="hunt-view-badge" aria-label={`${badge} chose${badge > 1 ? 's' : ''} à faire (coffres, quiz, reliques, Avent)`}>
                   {badge}
                 </span>
               )}
@@ -680,16 +780,18 @@ export default function CardsBoard() {
         <AchievementsView results={achResults} unlocked={unlocked} />
       ) : view === 'quests' ? (
         <>
+          <RelicChoice relics={econ.relics} onPick={pickRelic} />
           <BossPanel boss={econ.boss} xpMult={fx.xpMult} />
           <QuizPanel questions={questions} answers={quizToday} board={econ.quizzes} xpMult={fx.xpMult} onAnswer={answerQuiz} />
+          <PlusMoinsPanel seq={pmSeq} answers={pmToday} board={econ.plusMoins} xpMult={fx.xpMult} onAnswer={answerPm} />
           <AventPanel advent={econ.advent} onOpen={openAvent} xpMult={fx.xpMult} />
           <SeasonPanel season={econ.season} defis={econ.defis} />
           <QuestsView quests={econ.quests} chests={econ.chests} progress={econ.chestProgress} fx={fx} today={today} onOpen={openChest} opening={opening} />
         </>
       ) : view === 'album' ? (
-        <AlbumView ctx={achContext} fx={fx} streak={streak} albums={econ.albums} />
+        <AlbumView ctx={achContext} fx={fx} streak={streak} albums={econ.albums} sameDay={econ.sameDay} today={today} />
       ) : view === 'atouts' ? (
-        <AtoutsView key={today} atouts={econ.atouts} modifier={modifier} locked={atoutsLocked} onSave={saveLoadout} />
+        <AtoutsView key={today} atouts={econ.atouts} relics={econ.relics} modifier={modifier} locked={atoutsLocked} onSave={saveLoadout} />
       ) : view === 'research' ? (
         <ResearchView points={points} earned={earned} unlocked={research.unlocked} onResearch={doResearch} busy={busy} />
       ) : (
@@ -724,6 +826,11 @@ export default function CardsBoard() {
             />
           ))}
         </div>
+        {missionDone && (
+          <button className="hunt-share" onClick={shareDay}>
+            <Share2 size={14} aria-hidden="true" /> Partager ma journée
+          </button>
+        )}
       </section>
 
       {/* ── Défi du jour : carte commune + modificateur ── */}
@@ -764,19 +871,32 @@ export default function CardsBoard() {
 
       {/* ── Boss de la semaine et quiz du jour (résumés) ── */}
       <div className="hunt-mini">
-        <button className={`hunt-mini-boss${bossNow.killedOn ? ' dead' : ''}`} onClick={() => setView('quests')}>
-          <Skull size={15} aria-hidden="true" />
-          <span className="hunt-mini-label">{bossNow.killedOn ? 'Boss vaincu !' : bossNow.boss.name}</span>
-          <span className="hunt-mini-hp" aria-hidden="true">
-            <span style={{ width: `${Math.max(0, 100 - (bossNow.dealt / bossNow.boss.hp) * 100)}%` }} />
-          </span>
-        </button>
+        {econ.relics.week ? (
+          <button className="hunt-mini-boss has-relic" onClick={() => setView('quests')}>
+            <Amphora size={15} aria-hidden="true" />
+            <span className="hunt-mini-label">Relique à choisir !</span>
+          </button>
+        ) : (
+          <button className={`hunt-mini-boss${bossNow.killedOn ? ' dead' : ''}`} onClick={() => setView('quests')}>
+            <Skull size={15} aria-hidden="true" />
+            <span className="hunt-mini-label">{bossNow.killedOn ? 'Boss vaincu !' : bossNow.boss.name}</span>
+            <span className="hunt-mini-hp" aria-hidden="true">
+              <span style={{ width: `${Math.max(0, 100 - (bossNow.dealt / bossNow.boss.hp) * 100)}%` }} />
+            </span>
+          </button>
+        )}
         <button className={`hunt-mini-quiz${quizLeft === 0 ? ' done' : ''}`} onClick={() => setView('quests')}>
           <Brain size={15} aria-hidden="true" />
           <span className="hunt-mini-label">
             {questions.length === 0 ? 'Quiz bientôt' : quizLeft > 0 ? `Quiz ${QUIZ_SIZE - quizLeft}/${QUIZ_SIZE}` : 'Quiz fait'}
           </span>
         </button>
+        {pmSeq.length > 0 && (
+          <button className={`hunt-mini-pm${pmLeft ? '' : ' done'}`} onClick={() => setView('quests')} title="Plus ou moins">
+            <ArrowUpDown size={15} aria-hidden="true" />
+            <span className="hunt-mini-label">{pmToday.length === 0 ? 'Jouer' : `${pmRun(pmToday).score}/${PM_LENGTH}`}</span>
+          </button>
+        )}
       </div>
 
       {/* ── Coffres : un toutes les CHEST_EVERY captures ── */}
@@ -852,13 +972,16 @@ export default function CardsBoard() {
             <X size={15} aria-hidden="true" />
           </button>
         )}
+        <button
+          className={`hunt-sort${sort === 'xp' ? ' on' : ''}`}
+          onClick={() => setSort(sort === 'xp' ? 'day' : 'xp')}
+          aria-pressed={sort === 'xp'}
+          title={sort === 'xp' ? 'Trier par jour de tirage' : 'Trier par XP, la plus rentable en haut'}
+        >
+          <ArrowDownWideNarrow size={14} aria-hidden="true" /> XP
+        </button>
       </div>
 
-      {q ? (
-        <p className="hunt-search-count">
-          {visible.length} carte{visible.length > 1 ? 's' : ''} trouvée{visible.length > 1 ? 's' : ''}
-        </p>
-      ) : (
       <div className="hunt-filters" role="tablist">
         {FILTERS.map((f) => (
           <button
@@ -869,9 +992,20 @@ export default function CardsBoard() {
             onClick={() => setFilter(f.id)}
           >
             {f.label}
+            <span className="hunt-filter-count">{filterCounts[f.id]}</span>
           </button>
         ))}
       </div>
+
+      {q && visible.length === 0 && (
+        <div className="hunt-empty">
+          Aucune carte dans « {filterLabel} » pour « {query.trim()} ».
+          {filter !== 'all' && filterCounts.all > 0 && (
+            <button className="hunt-empty-link" onClick={() => setFilter('all')}>
+              Voir {filterCounts.all > 1 ? `les ${filterCounts.all} résultats` : 'le résultat'} dans « Toutes »
+            </button>
+          )}
+        </div>
       )}
 
       {todayCards.length < target && dailyState !== 'idle' && (
@@ -915,12 +1049,12 @@ export default function CardsBoard() {
         <section key={day.date} className="hunt-day">
           <h3 className="hunt-day-title">{dayLabel(day.date, today)}</h3>
           <ul className="hunt-cards">
-            {[...day.cards].sort((a, b) => Number(Boolean(b.commune)) - Number(Boolean(a.commune))).map((c) => {
+            {(day.date === 'xp' ? day.cards : [...day.cards].sort((a, b) => Number(Boolean(b.commune)) - Number(Boolean(a.commune)))).map((c) => {
               const isCaught = Boolean(caught[c.id]);
               const r = rarityOf(c);
               const shiny = isShiny(c, fx.shinyRate);
               const theme = themeOf(c);
-              const value = cardXp(c, econ, fx, today);
+              const value = xpOf.get(c.id);
               return (
                 <li
                   key={c.id}
@@ -956,7 +1090,7 @@ export default function CardsBoard() {
                   {(value.fired.length > 0 || (value.boss > 0 && !bossNow.killedOn)) && (
                     <ul className="tcg-fired" aria-label={isCaught ? 'Bonus obtenus' : 'Bonus si capturée aujourd’hui'}>
                       {value.fired.map((f) => (
-                        <li key={f.id} className={f.id === 'modifier' ? 'mod' : ''}>
+                        <li key={f.id} className={f.id === 'modifier' ? 'mod' : f.relic ? 'relic' : ''}>
                           {fmtEffect(f)} {f.name}
                         </li>
                       ))}

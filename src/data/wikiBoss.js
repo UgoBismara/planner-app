@@ -120,8 +120,9 @@ export function bossFactor(card, date) {
   return b.scale * (b.weak(card) ? b.weakMult : 1);
 }
 
-// Toutes les semaines depuis BOSS_START. perCard : { [id]: { xp } } (economy)
-export function bossBoard({ cards, caught, perCard, today }) {
+// Toutes les semaines depuis BOSS_START. perCard : { [id]: { xp } } (economy) ;
+// dmgMult(date) : multiplicateur de dégâts du jour (reliques), 1 par défaut
+export function bossBoard({ cards, caught, perCard, today, dmgMult = () => 1 }) {
   const hits = new Map(); // semaine → [{ card, date, dmg }]
   for (const c of cards) {
     const d = caught[c.id];
@@ -130,7 +131,7 @@ export function bossBoard({ cards, caught, perCard, today }) {
     if (!f) continue;
     const w = weekOf(d);
     if (!hits.has(w)) hits.set(w, []);
-    hits.get(w).push({ card: c, date: d, dmg: Math.round(perCard[c.id].xp * f) });
+    hits.get(w).push({ card: c, date: d, dmg: Math.round(perCard[c.id].xp * f * dmgMult(d)) });
   }
 
   const weeks = [];
@@ -152,6 +153,7 @@ export function bossBoard({ cards, caught, perCard, today }) {
     current,
     daysLeft: 7 - daysBetween(current.week, today),
     kills: kills.length,
+    killedWeeks: kills.map((w) => w.week),
     fastKill: kills.some((w) => daysBetween(w.week, w.killedOn) <= 2),
     xp: kills.length * BOSS_REWARD.xp,
     points: kills.length * BOSS_REWARD.points,

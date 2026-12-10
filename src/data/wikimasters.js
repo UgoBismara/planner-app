@@ -139,8 +139,12 @@ export const captureDays = (cards, caught) => new Set(cards.map((c) => caught[c.
 export function streakOf(cards, caught, today, freeze = false) {
   const days = captureDays(cards, caught);
   if (days.size === 0) return 0;
-  const first = [...days].sort()[0];
-  let d = days.has(today) ? today : addDays(today, -1);
+  return streakEndingAt(days, days.has(today) ? today : addDays(today, -1), freeze);
+}
+
+// Série qui s'arrête au jour `end` (compris), en remontant le temps
+function streakEndingAt(days, end, freeze, first = [...days].sort()[0]) {
+  let d = end;
   let streak = 0;
   let lastFrozen = null;
   while (d >= first) {
@@ -152,16 +156,16 @@ export function streakOf(cards, caught, today, freeze = false) {
   return streak;
 }
 
-// Série atteinte à chaque jour de capture (sans gel) et meilleure série
-export function streakHistory(days) {
+// Série atteinte à chaque jour de capture et meilleure série, avec les mêmes
+// règles que streakOf (gel compris : le record ne peut pas être sous la série affichée)
+export function streakHistory(days, freeze = false) {
   const at = new Map();
   let best = 0;
-  let prev = null;
-  for (const d of [...days].sort()) {
-    const n = prev && daysBetween(prev, d) === 1 ? at.get(prev) + 1 : 1;
+  const sorted = [...days].sort();
+  for (const d of sorted) {
+    const n = streakEndingAt(days, d, freeze, sorted[0]);
     at.set(d, n);
     best = Math.max(best, n);
-    prev = d;
   }
   return { at, best };
 }

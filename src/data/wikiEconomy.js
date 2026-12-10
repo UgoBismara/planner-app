@@ -13,6 +13,8 @@ import { seasonBoard } from './wikiSeason.js';
 import { bossBoard, bossFactor } from './wikiBoss.js';
 import { quizBoard } from './wikiQuiz.js';
 import { aventBoard } from './wikiAvent.js';
+import { relicBoard, relicById, relicProduct, relicSum, relicsOn } from './wikiRelics.js';
+import { plusMoinsBoard } from './wikiPlusMoins.js';
 
 // Mission du jour : au moins une capture (la série repose dessus)
 export const MISSION_BONUS = 50;
@@ -24,9 +26,9 @@ export const ACH_POINTS = 5;
 export const ACH_POINTS_HIDDEN = 10;
 
 // Valeur d'une capture faite à `date`, avant le multiplicateur global (Savoir).
-// env : { fx, ids (atouts équipés ce jour-là), sameDay (captures ce jour-là), streak,
-//        quizPerfectDays (Set des jours de quiz parfait) }
-// fired : ce qui s'est déclenché (modificateur du jour, atouts), pour l'affichage
+// env : { fx, ids (atouts équipés ce jour-là), relics (reliques actives ce jour-là),
+//        sameDay (captures ce jour-là), streak, quizPerfectDays (Set des jours de quiz parfait) }
+// fired : ce qui s'est déclenché (modificateur du jour, atouts, reliques), pour l'affichage
 export function scoreCard(card, date, env) {
   const info = {
     ...cardInfo(card, date, env.fx),
@@ -53,10 +55,18 @@ export function scoreCard(card, date, env) {
       fired.push({ id, name: a.name, ...e });
     }
   }
+  for (const id of env.relics ?? []) {
+    const r = relicById(id);
+    const e = r?.effect?.(card, info);
+    if (e) {
+      effects.push(e);
+      fired.push({ id: `relic-${id}`, name: r.name, relic: true, ...e });
+    }
+  }
   return {
     xp: applyEffects(base, effects),
     fired,
-    atouts: fired.filter((f) => f.id !== 'modifier').length,
+    atouts: fired.filter((f) => f.id !== 'modifier' && !f.relic).length,
     boss: bossFactor(card, date),
   };
 }
@@ -67,10 +77,11 @@ const countBy = (items, key) => {
   return m;
 };
 
-export function computeEconomy({ cards, caught, opened, fx, today, loadouts = {}, quiz = {}, avent = {} }) {
+// relics : reliques choisies ({ [semaine]: { id, on } }) ; plusmoins : parties de « Plus ou moins »
+export function computeEconomy({ cards, caught, opened, fx, today, loadouts = {}, quiz = {}, avent = {}, relics = {}, plusmoins = {} }) {
   const got = cards.filter((c) => caught[c.id]);
   const days = captureDays(cards, caught);
-  const { at: streakAt, best: bestStreak } = streakHistory(days);
+  const { at: streakAt, best: bestStreak } = streakHistory(days, fx.freeze);
   const sameDay = countBy(got, (c) => caught[c.id]);
 
   const defis = defiResults(cards, caught);
@@ -80,6 +91,8 @@ export function computeEconomy({ cards, caught, opened, fx, today, loadouts = {}
   const chests = chestsOf({ cards, caught, opened, fx });
   const quizzes = quizBoard(quiz, today);
   const advent = aventBoard({ days, opened: avent, today });
+  const plusMoins = plusMoinsBoard(plusmoins, today);
+  const relicsAt = (d) => relicsOn(relics, d);
 
   // Chaque capture avec l'équipement et le modificateur de son jour (les déblocages
   // d'atouts, eux, ne dépendent que des captures : pas de boucle)
@@ -90,6 +103,7 @@ export function computeEconomy({ cards, caught, opened, fx, today, loadouts = {}
     const s = scoreCard(c, d, {
       fx,
       ids: loadoutOn(loadouts, d),
+      relics: relicsAt(d),
       sameDay: sameDay.get(d),
       streak: streakAt.get(d),
       quizPerfectDays: quizzes.perfectDays,
@@ -97,7 +111,16 @@ export function computeEconomy({ cards, caught, opened, fx, today, loadouts = {}
     perCard[c.id] = s;
     cardsXp += s.xp;
   }
-  const boss = bossBoard({ cards, caught, perCard, today });
+  const boss = bossBoard({ cards, caught, perCard, today, dmgMult: (d) => relicProduct(relicsAt(d), 'bossMult') });
+  const relicsBoard = relicBoard({ picks: relics, killedWeeks: boss.killedWeeks });
+  // Reliques hors cartes, à partir du jour où elles ont été choisies
+  let relicQuizXp = 0;
+  for (const [d, list] of Object.entries(quiz ?? {})) {
+    if (d > today) continue;
+    relicQuizXp += (list ?? []).filter((a) => a?.ok).length * relicSum(relicsAt(d), 'quizXp');
+  }
+  let relicDefiPoints = 0;
+  for (const d of defis.won) relicDefiPoints += relicSum(relicsAt(d), 'defiPoints');
 
   // Atouts : déblocages (d'après les captures seulement) et emplacements
   const stats = {
@@ -145,6 +168,8 @@ export function computeEconomy({ cards, caught, opened, fx, today, loadouts = {}
     season.xp +
     boss.xp +
     quizzes.xp +
+    relicQuizXp +
+    plusMoins.xp +
     advent.xp;
 
   return {
@@ -159,6 +184,8 @@ export function computeEconomy({ cards, caught, opened, fx, today, loadouts = {}
       season.rewardPoints +
       boss.points +
       quizzes.points +
+      plusMoins.points +
+      relicDefiPoints +
       advent.points,
     perCard,
     sameDay,
@@ -175,6 +202,8 @@ export function computeEconomy({ cards, caught, opened, fx, today, loadouts = {}
     quizzes,
     advent,
     atouts,
+    plusMoins,
+    relics: { ...relicsBoard, today: relicsAt(today), rerolls: relicSum(relicsAt(today), 'rerolls') },
   };
 }
 
@@ -182,7 +211,14 @@ export function computeEconomy({ cards, caught, opened, fx, today, loadouts = {}
 export function previewCard(card, econ, fx, today) {
   const sameDay = (econ.sameDay.get(today) ?? 0) + 1;
   const streak = econ.streakAt.get(today) ?? (econ.streakAt.get(addDays(today, -1)) ?? 0) + 1;
-  return scoreCard(card, today, { fx, ids: econ.atouts.today, sameDay, streak, quizPerfectDays: econ.quizzes.perfectDays });
+  return scoreCard(card, today, {
+    fx,
+    ids: econ.atouts.today,
+    relics: econ.relics.today,
+    sameDay,
+    streak,
+    quizPerfectDays: econ.quizzes.perfectDays,
+  });
 }
 
 // XP affichée d'une carte : sa valeur réelle si elle est capturée, sinon l'aperçu
