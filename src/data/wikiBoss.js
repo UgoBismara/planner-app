@@ -10,6 +10,19 @@ import { THEMES, themeIdOf } from './wikiThemes.js';
 export const BOSS_START = '2026-11-23'; // premier lundi avec un boss
 export const BOSS_REWARD = { xp: 200, points: 15 };
 
+// Ascension, façon Slay the Spire : chaque semaine, un niveau de 0 à ASC_MAX choisi
+// avant le premier coup porté. Chaque niveau : PV +ASC_HP (×1,5 au niveau 1, ×2 au
+// niveau 2…) et récompense +ASC_REWARD. On peut monter jusqu'à ASC_AHEAD niveaux
+// au-dessus du plus haut boss vaincu. Sans choix, le niveau de la semaine d'avant.
+// Enregistré sous ASC_KEY, par l'appli seule : { [lundi]: niveau }.
+export const ASC_KEY = 'wikichasse-ascension';
+export const ASC_MAX = 20;
+export const ASC_HP = 0.5;
+export const ASC_REWARD = 0.25;
+export const ASC_AHEAD = 3;
+export const ascHp = (boss, level) => Math.round(boss.hp * (1 + ASC_HP * level));
+export const ascReward = (level) => 1 + ASC_REWARD * level;
+
 const STRONG = new Set(['epic', 'legendary']);
 const THEMED = THEMES.filter((t) => t.id !== 'misc');
 const views = (c) => (typeof c.views === 'number' ? c.views : null);
@@ -122,8 +135,9 @@ export function bossFactor(card, date) {
 
 // Toutes les semaines depuis BOSS_START. perCard : { [id]: { xp } } (economy) ;
 // dmgMult(date) : multiplicateur de dégâts du jour (reliques, Labo), 1 par défaut ;
-// rewardMult(date) : multiplicateur de la récompense d'un boss vaincu ce jour-là
-export function bossBoard({ cards, caught, perCard, today, dmgMult = () => 1, rewardMult = () => 1 }) {
+// rewardMult(date) : multiplicateur de la récompense d'un boss vaincu ce jour-là ;
+// ascension : niveaux choisis ({ [lundi]: niveau })
+export function bossBoard({ cards, caught, perCard, today, dmgMult = () => 1, rewardMult = () => 1, ascension = {} }) {
   const hits = new Map(); // semaine → [{ card, date, dmg }]
   for (const c of cards) {
     const d = caught[c.id];
@@ -137,17 +151,35 @@ export function bossBoard({ cards, caught, perCard, today, dmgMult = () => 1, re
 
   const weeks = [];
   const first = weekOf(today) < weekOf(BOSS_START) ? weekOf(today) : weekOf(BOSS_START);
+  let bestAsc = -1; // plus haut niveau d'Ascension vaincu
+  let level = 0;
   for (let w = first; w <= weekOf(today); w = addDays(w, 7)) {
     const boss = bossOf(w);
     const list = (hits.get(w) ?? []).sort((a, b) => a.date.localeCompare(b.date));
+    const maxLevel = Math.min(ASC_MAX, Math.max(0, bestAsc + ASC_AHEAD));
+    const picked = Number.isInteger(ascension?.[w]) ? ascension[w] : level;
+    level = Math.max(0, Math.min(maxLevel, picked));
+    const hp = ascHp(boss, level);
     let dealt = 0;
     let killedOn = null;
     for (const h of list) {
       dealt += h.dmg;
-      if (!killedOn && dealt >= boss.hp) killedOn = h.date;
+      if (!killedOn && dealt >= hp) killedOn = h.date;
     }
-    const m = killedOn ? rewardMult(killedOn) : 0;
-    weeks.push({ week: w, boss, dealt, killedOn, hits: list, reward: { xp: BOSS_REWARD.xp * m, points: BOSS_REWARD.points * m } });
+    if (killedOn) bestAsc = Math.max(bestAsc, level);
+    const m = killedOn ? rewardMult(killedOn) * ascReward(level) : 0;
+    weeks.push({
+      week: w,
+      boss,
+      hp,
+      level,
+      maxLevel,
+      locked: list.length > 0, // niveau figé dès le premier coup porté
+      dealt,
+      killedOn,
+      hits: list,
+      reward: { xp: Math.round(BOSS_REWARD.xp * m), points: Math.round(BOSS_REWARD.points * m) },
+    });
   }
   const current = weeks[weeks.length - 1];
   const kills = weeks.filter((w) => w.killedOn);
@@ -157,6 +189,7 @@ export function bossBoard({ cards, caught, perCard, today, dmgMult = () => 1, re
     kills: kills.length,
     killedWeeks: kills.map((w) => w.week),
     fastKill: kills.some((w) => daysBetween(w.week, w.killedOn) <= 2),
+    bestAsc: Math.max(0, ...kills.map((w) => w.level)),
     xp: kills.reduce((s, w) => s + w.reward.xp, 0),
     points: kills.reduce((s, w) => s + w.reward.points, 0),
   };

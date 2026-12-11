@@ -45,8 +45,11 @@ import BossPanel from './BossPanel';
 import QuizPanel from './QuizPanel';
 import AventPanel from './AventPanel';
 import PlusMoinsPanel from './PlusMoinsPanel';
+import PotionBelt from './PotionBelt';
 import { RelicChoice } from './RelicsPanel';
 import { RELICS_KEY, relicById } from '../../data/wikiRelics';
+import { POTIONS_KEY, POTION_START, potionOf } from '../../data/wikiPotions';
+import { ASC_KEY } from '../../data/wikiBoss';
 import { PM_KEY, PM_LENGTH, plusMoinsOf, pmRight, pmRun } from '../../data/wikiPlusMoins';
 import { QUIZ_KEY, QUIZ_SIZE, quizOf } from '../../data/wikiQuiz';
 import { AVENT_KEY } from '../../data/wikiAvent';
@@ -71,6 +74,7 @@ import {
   levelOf,
   rarityOf,
   streakOf,
+  streakRescue,
   titleOf,
   xpForLevel,
 } from '../../data/wikimasters';
@@ -171,6 +175,13 @@ export default function CardsBoard() {
   const [pmRaw] = useLocalStorage(PM_KEY, {});
   const [pmNow, setPmNow] = useState({});
   const plusmoins = { ...(pmRaw ?? {}), ...pmNow };
+  // Potions bues ({ [jour du quiz parfait]: jour bu }) et Ascension du boss ({ [lundi]: niveau })
+  const [potionsRaw] = useLocalStorage(POTIONS_KEY, {});
+  const [potionsNow, setPotionsNow] = useState({});
+  const potions = { ...(potionsRaw ?? {}), ...potionsNow };
+  const [ascRaw] = useLocalStorage(ASC_KEY, {});
+  const [ascNow, setAscNow] = useState({});
+  const ascension = { ...(ascRaw ?? {}), ...ascNow };
   const [busy, setBusy] = useState(false); // recherche ou relance en cours
   const [query, setQuery] = useState('');
   const [bonusState, setBonusState] = useState('idle'); // idle | drawing | error
@@ -190,15 +201,16 @@ export default function CardsBoard() {
   const communeToday = communeCards.find((c) => c.date === today);
 
   const fx = effectsOf(research.unlocked);
-  const target = CARDS_PER_DAY + fx.extraCards; // cartes du jour à tirer
 
-  const econ = computeEconomy({ cards, caught, opened, fx, today, loadouts, quiz, avent, relics, plusmoins });
-  // Relances : recherches du Labo + relique « Dé pipé »
-  const rerollsMax = fx.rerollsPerDay + econ.relics.rerolls;
+  const econ = computeEconomy({ cards, caught, opened, fx, today, loadouts, quiz, avent, relics, plusmoins, potions, ascension });
+  // Cartes du jour à tirer : Labo + Potion de pioche
+  const target = CARDS_PER_DAY + fx.extraCards + econ.potions.extraCards;
+  // Relances : recherches du Labo + relique « Dé pipé » + Potion de relance
+  const rerollsMax = fx.rerollsPerDay + econ.relics.rerolls + econ.potions.rerolls;
   const rerollsLeft = Math.max(0, rerollsMax - (research.rerolls[today] ?? 0));
   const pmSeq = plusMoinsOf(today, cards, caught);
   const pmToday = plusmoins[today] ?? [];
-  const pmLives = econ.lab.pmLives; // 2 avec « Seconde chance »
+  const pmLives = econ.pmLives; // + « Seconde chance » et Philtre de seconde vue
   const pmLeft = pmSeq.length && !pmRun(pmToday, pmLives).over ? 1 : 0;
   const questions = quizOf(today, cards, caught);
   const quizToday = quiz[today] ?? [];
@@ -210,6 +222,8 @@ export default function CardsBoard() {
   const levelEnd = xpForLevel(level + 1);
   // Toutes les cartes comptent (tirage, commune, bonus) : une capture tient la série
   const streak = streakOf(cards, caught, today, fx.freeze);
+  // « Jamais deux fois » : hier manqué, 3 captures aujourd'hui sauvent la série
+  const rescue = streakRescue(cards, caught, today, fx.freeze);
 
   const achContext = buildContext({ cards, caught, level, today, fx, econ, research: research.unlocked });
   const achResults = Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a.check(achContext)]));
@@ -454,7 +468,29 @@ export default function CardsBoard() {
       return { ...b, [today]: cur };
     });
     const perfect = list.filter((a) => a?.ok).length === QUIZ_SIZE;
-    showToast({ kind: ok ? 'quest' : 'research', text: perfect ? 'Quiz parfait !' : ok ? 'Bonne réponse !' : 'Raté…' });
+    const potion = perfect && today >= POTION_START ? ` Potion gagnée : ${potionOf(today).name}` : '';
+    showToast({ kind: ok ? 'quest' : 'research', text: perfect ? `Quiz parfait !${potion}` : ok ? 'Bonne réponse !' : 'Raté…' }, perfect ? 3500 : 2200);
+  };
+
+  // Potion : bue aujourd'hui, effet pour toute la journée. Firestore relu avant d'écrire
+  const drinkPotion = (date) => {
+    if (potions[date]) return;
+    const p = potionOf(date);
+    setPotionsNow((prev) => ({ ...prev, [date]: today }));
+    writeStoredValue(POTIONS_KEY, (base) => {
+      const b = base ?? {};
+      if (b[date]) return null;
+      return { ...b, [date]: today };
+    });
+    showToast({ kind: 'level', text: `${p.name} : ${p.desc}` }, 3000);
+  };
+
+  // Ascension de la semaine : modifiable tant qu'aucun coup n'est porté au boss
+  const pickAscension = (level) => {
+    const cur = econ.boss.current;
+    if (cur.locked || level < 0 || level > cur.maxLevel) return;
+    setAscNow((prev) => ({ ...prev, [cur.week]: level }));
+    writeStoredValue(ASC_KEY, (base) => ({ ...(base ?? {}), [cur.week]: level }));
   };
 
   // Calendrier de l'Avent : ouverture d'une case gagnée
@@ -512,7 +548,7 @@ export default function CardsBoard() {
     const extras = [];
     if (quizToday.some(Boolean)) extras.push(`🧠 ${quizToday.filter((a) => a?.ok).length}/${QUIZ_SIZE}`);
     if (pmToday.length) extras.push(`📈 ${pmRun(pmToday, pmLives).score}/${PM_LENGTH}`);
-    extras.push(bossNow.killedOn ? '💀 boss vaincu' : `💀 ${Math.min(99, Math.round((bossNow.dealt / bossNow.boss.hp) * 100))} %`);
+    extras.push(bossNow.killedOn ? '💀 boss vaincu' : `💀 ${Math.min(99, Math.round((bossNow.dealt / bossNow.hp) * 100))} %`);
     const text = [
       `${GAME_NAME} · ${date}`,
       `🔥 ${streak} · niv. ${level} · ${division.name}`,
@@ -594,7 +630,7 @@ export default function CardsBoard() {
     setCaught(next);
 
     const r = rarityOf(card);
-    const after = computeEconomy({ cards, caught: next, opened, fx, today, loadouts, quiz, avent, relics, plusmoins });
+    const after = computeEconomy({ cards, caught: next, opened, fx, today, loadouts, quiz, avent, relics, plusmoins, potions, ascension });
     const gain = after.xp - xp;
     const newLevel = levelOf(after.xp);
     const dayCards = daily.filter((c) => c.date === card.date);
@@ -782,7 +818,7 @@ export default function CardsBoard() {
       ) : view === 'quests' ? (
         <>
           <RelicChoice relics={econ.relics} onPick={pickRelic} />
-          <BossPanel boss={econ.boss} xpMult={fx.xpMult} rewardMult={econ.lab.bossRewardMult} />
+          <BossPanel boss={econ.boss} xpMult={fx.xpMult} rewardMult={econ.lab.bossRewardMult} onAscension={pickAscension} />
           <QuizPanel questions={questions} answers={quizToday} board={econ.quizzes} xpMult={fx.xpMult * econ.lab.quizMult} onAnswer={answerQuiz} />
           <PlusMoinsPanel seq={pmSeq} answers={pmToday} lives={pmLives} board={econ.plusMoins} xpMult={fx.xpMult} onAnswer={answerPm} />
           <AventPanel advent={econ.advent} onOpen={openAvent} xpMult={fx.xpMult} />
@@ -814,6 +850,15 @@ export default function CardsBoard() {
             )}
           </span>
         </div>
+        {rescue && (
+          <p className="hunt-rescue">
+            <Flame size={13} aria-hidden="true" />
+            <span>
+              <strong>Jamais deux fois</strong> : hier sans capture, mais {rescue.need - rescue.have} capture{rescue.need - rescue.have > 1 ? 's' : ''}
+              {rescue.have > 0 ? ' de plus' : ''} aujourd’hui et ta série repart à {rescue.streak} ({rescue.have}/{rescue.need})
+            </span>
+          </p>
+        )}
         <p className="hunt-mission-sub">
           {perfectToday ? 'Journée parfaite : tout le tirage est capturé !' : `Journée parfaite (bonus) : ${todayCaught}/${Math.max(todayCards.length, target)} cartes du tirage`}
         </p>
@@ -882,7 +927,7 @@ export default function CardsBoard() {
             <Skull size={15} aria-hidden="true" />
             <span className="hunt-mini-label">{bossNow.killedOn ? 'Boss vaincu !' : bossNow.boss.name}</span>
             <span className="hunt-mini-hp" aria-hidden="true">
-              <span style={{ width: `${Math.max(0, 100 - (bossNow.dealt / bossNow.boss.hp) * 100)}%` }} />
+              <span style={{ width: `${Math.max(0, 100 - (bossNow.dealt / bossNow.hp) * 100)}%` }} />
             </span>
           </button>
         )}
@@ -899,6 +944,8 @@ export default function CardsBoard() {
           </button>
         )}
       </div>
+
+      <PotionBelt potions={econ.potions} today={today} onDrink={drinkPotion} />
 
       {/* ── Coffres : un toutes les CHEST_EVERY captures ── */}
       {nextChest ? (
@@ -1091,7 +1138,7 @@ export default function CardsBoard() {
                   {(value.fired.length > 0 || (value.boss > 0 && !bossNow.killedOn)) && (
                     <ul className="tcg-fired" aria-label={isCaught ? 'Bonus obtenus' : 'Bonus si capturée aujourd’hui'}>
                       {value.fired.map((f) => (
-                        <li key={f.id} className={f.id === 'modifier' ? 'mod' : f.relic ? 'relic' : ''}>
+                        <li key={f.id} className={f.id === 'modifier' ? 'mod' : f.relic ? 'relic' : f.potion ? 'potion' : ''}>
                           {fmtEffect(f)} {f.name}
                         </li>
                       ))}

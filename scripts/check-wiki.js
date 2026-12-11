@@ -2,9 +2,9 @@
 // série à une capture par jour, défi, atouts, albums, saisons, économie complète.
 // Usage : npm run check:wiki
 //         npm run check:wiki -- sauvegarde.json   (rejoue aussi une vraie sauvegarde :
-//         { cards, bonus, commune, caught, research, chests, atouts, quiz, avent, reliques, plusmoins }, lecture seule)
+//         { cards, bonus, commune, caught, research, chests, atouts, quiz, avent, reliques, plusmoins, potions, ascension }, lecture seule)
 import { readFileSync } from 'node:fs';
-import { addDays, captureDays, isDrawCard, streakHistory, streakOf } from '../src/data/wikimasters.js';
+import { REPAIR_CAPTURES, addDays, captureCounts, captureDays, isDrawCard, streakHistory, streakOf, streakRescue } from '../src/data/wikimasters.js';
 import { ACHIEVEMENTS, buildContext } from '../src/data/wikiAchievements.js';
 import { ATOUTS, loadoutOn, slotsOf } from '../src/data/wikiAtouts.js';
 import { defiResults, modifierOf } from '../src/data/wikiDefi.js';
@@ -13,7 +13,8 @@ import { DIG_RELIC, RESEARCH, dayEffects, effectsOf, fondLevel, pointsSpent, res
 import { DIVISIONS, divisionIndex } from '../src/data/wikiSeason.js';
 import { ALBUM_PAGE, albumBoard } from '../src/data/wikiThemes.js';
 import { levelOf, weekOf } from '../src/data/wikimasters.js';
-import { bossOf } from '../src/data/wikiBoss.js';
+import { ASC_AHEAD, ascHp, bossOf } from '../src/data/wikiBoss.js';
+import { POTION_START, POTION_TTL, POTIONS, potionBoard, potionOf } from '../src/data/wikiPotions.js';
 import { QUIZ_SIZE, clueOf, quizOf } from '../src/data/wikiQuiz.js';
 import { aventBoard } from '../src/data/wikiAvent.js';
 import { RELICS, relicBoard, relicOffer, relicsOn } from '../src/data/wikiRelics.js';
@@ -68,6 +69,23 @@ check(streakOf(cards, hole, today, true) === 18, `Série avec gel : ${streakOf(c
 const holeDays = captureDays(cards, hole);
 check(streakHistory(holeDays, true).best === 18, `Record avec gel : ${streakHistory(holeDays, true).best} au lieu de 18`);
 check(streakHistory(holeDays).best === 10, `Record sans gel : ${streakHistory(holeDays).best} au lieu de 10`);
+// « Jamais deux fois » : 3 captures le jour du retour rattrapent un seul jour manqué
+const day11 = cards.filter((c) => c.date === addDays(T0, 11)).slice(0, REPAIR_CAPTURES);
+const repairedCaught = { ...hole, ...Object.fromEntries(day11.map((c) => [c.id, addDays(T0, 11)])) };
+check(streakOf(cards, repairedCaught, today) === 18, `Rattrapage : série ${streakOf(cards, repairedCaught, today)} au lieu de 18`);
+const rh = streakHistory(captureDays(cards, repairedCaught), false, captureCounts(cards, repairedCaught));
+check(rh.best === 18 && rh.repaired === 1, `Rattrapage : record ${rh.best}, ${rh.repaired} rattrapage(s)`);
+const twoHoles = { ...repairedCaught };
+delete twoHoles[cards.find((c) => c.date === addDays(T0, 9)).id];
+check(streakOf(cards, twoHoles, today) === 8, `Deux jours manqués d’affilée : série ${streakOf(cards, twoHoles, today)} au lieu de 8`);
+check(streakOf(cards, twoHoles, today, true) === 17, `Deux jours manqués, gel + rattrapage : ${streakOf(cards, twoHoles, today, true)} au lieu de 17`);
+// Série en danger : hier manqué, rien encore aujourd'hui
+const missYesterday = {};
+for (let d = 0; d < 18; d++) missYesterday[cards.find((c) => c.date === addDays(T0, d)).id] = addDays(T0, d);
+const rs = streakRescue(cards, missYesterday, today);
+check(rs && rs.streak === 19 && rs.have === 0, `Série en danger : ${JSON.stringify(rs)}`);
+check(streakRescue(cards, missYesterday, today, true) === null, 'Série en danger alors que le gel couvre hier');
+check(streakRescue(cards, one, today) === null, 'Série en danger sans jour manqué');
 
 // Défi : la carte commune compte le jour même seulement
 const communes = cards.filter((c) => c.commune);
@@ -154,8 +172,44 @@ const rbDig = relicBoard({ picks: {}, killedWeeks: [w0], extra: effectsOf({ dig:
 check(rbDig.pending.length === 2 && rbDig.pending[1] === DIG_RELIC && rbDig.offer.length === 4, 'Fouilles : relique en plus');
 check(relicBoard({ picks: { [DIG_RELIC]: { id: 'plume', on: T0 } }, extra: [DIG_RELIC] }).pending.length === 0, 'Fouilles : relique déjà choisie reproposée');
 
-// Économie complète : vide, tout capturé, avec atouts ; succès évaluables
 const fx = effectsOf({});
+
+// Ascension et potions : mêmes données décalées en décembre (boss et potions actifs)
+const dec = cards.map((c) => ({ ...c, id: c.id + 10000, date: addDays(c.date, 30) }));
+const decAll = Object.fromEntries(dec.map((c) => [c.id, c.date]));
+const decToday = addDays(today, 30);
+const decBase = computeEconomy({ cards: dec, caught: decAll, opened: {}, fx, today: decToday });
+const wk = decBase.boss.current.week;
+const firstWeek = computeEconomy({ cards: dec, caught: {}, opened: {}, fx, today: decToday }).boss;
+check(firstWeek.current.maxLevel === ASC_AHEAD - 1, `Ascension : niveau max sans boss vaincu ${firstWeek.current.maxLevel}`);
+const asc = computeEconomy({ cards: dec, caught: decAll, opened: {}, fx, today: decToday, ascension: { [wk]: 99 } });
+check(asc.boss.current.level === asc.boss.current.maxLevel && asc.boss.current.level <= decBase.boss.bestAsc + ASC_AHEAD, 'Ascension : niveau au-delà du maximum accepté');
+check(asc.boss.current.hp === ascHp(asc.boss.current.boss, asc.boss.current.level) && asc.boss.current.hp > decBase.boss.current.hp, 'Ascension : PV');
+check(!asc.boss.current.killedOn || asc.boss.current.reward.xp > decBase.boss.current.reward.xp, 'Ascension : récompense');
+const prevWeek = addDays(wk, -7);
+const carry = computeEconomy({ cards: dec, caught: decAll, opened: {}, fx, today: decToday, ascension: { [prevWeek]: 1 } });
+check(carry.boss.current.level === 1, `Ascension : niveau de la semaine d’avant non repris (${carry.boss.current.level})`);
+check(decBase.boss.current.locked, 'Ascension : non figée après un coup porté');
+
+check(new Set(POTIONS.map((x) => x.id)).size === POTIONS.length, 'Potions : identifiant en double');
+check(potionOf(decToday).id === potionOf(decToday).id, 'Potions : tirage non déterministe');
+const pd = [addDays(POTION_START, 1), addDays(POTION_START, 2), addDays(POTION_START, 9)];
+const pb = potionBoard({ perfectDays: new Set(pd), used: { [pd[0]]: pd[0], [pd[1]]: addDays(pd[1], -1) }, today: addDays(POTION_START, 9) });
+check(pb.drunk === 1 && pb.on(pd[0]).length === 1, 'Potions : potion bue non comptée');
+check(pb.owned.length === 1 && pb.owned[0].date === pd[2], `Potions : en main ${pb.owned.map((o) => o.date)} (éventée ou bue avant d’être gagnée)`);
+check(potionBoard({ perfectDays: new Set([addDays(POTION_START, -1)]), today: POTION_START }).owned.length === 0, 'Potions : quiz parfait avant le lancement');
+check(potionBoard({ perfectDays: new Set([POTION_START]), today: addDays(POTION_START, POTION_TTL) }).owned.length === 0, 'Potions : pas éventée après 7 jours');
+// Élixir d'érudition bu le jour du quiz parfait : XP en plus ; jamais bu : rien ne change
+const eruditionDay = Array.from({ length: 10 }, (_, i) => addDays(POTION_START, i)).find((d) => potionOf(d).id === 'erudition' && d <= decToday);
+if (eruditionDay) {
+  const perfectQuiz = { [eruditionDay]: [{ id: 1, ok: true }, { id: 2, ok: true }, { id: 3, ok: true }] };
+  const noDrink = computeEconomy({ cards: dec, caught: decAll, opened: {}, fx, today: decToday, quiz: perfectQuiz });
+  const drink = computeEconomy({ cards: dec, caught: decAll, opened: {}, fx, today: decToday, quiz: perfectQuiz, potions: { [eruditionDay]: eruditionDay } });
+  check(drink.xp > noDrink.xp && drink.potions.drunk === 1, 'Élixir d’érudition : pas d’XP en plus');
+  check(noDrink.potions.owned.length === (addDays(eruditionDay, POTION_TTL - 1) >= decToday ? 1 : 0), 'Potions : potion du quiz parfait absente');
+} else errors.push('Test des potions : aucun Élixir d’érudition sur 10 jours');
+
+// Économie complète : vide, tout capturé, avec atouts ; succès évaluables
 for (const [label, caught, lo] of [
   ['vide', {}, {}],
   ['tout capturé', all, {}],
@@ -217,6 +271,8 @@ if (file) {
     avent: s.avent ?? {},
     relics: s.reliques ?? {},
     plusmoins: s.plusmoins ?? {},
+    potions: s.potions ?? {},
+    ascension: s.ascension ?? {},
   });
   const ctx = buildContext({ cards: real, caught: s.caught ?? {}, level: levelOf(econ.xp), fx: rfx, econ, research: s.research?.unlocked ?? {} });
   const done = ACHIEVEMENTS.filter((a) => a.check(ctx).done);

@@ -28,7 +28,7 @@ export default function QuizPanel({ questions, answers, board, xpMult, onAnswer 
             : `${okCount}/${QUIZ_SIZE}${okCount === QUIZ_SIZE ? ` · parfait ! +${Math.round(QUIZ_PERFECT.xp * xpMult)} XP` : ''}`}
         </span>
       </div>
-      <p className="quiz-hint">Retrouve l’article de ta collection d’après sa description (titre masqué).</p>
+      <p className="quiz-hint">Retrouve l’article de ta collection d’après sa description (titre masqué). Quiz parfait : une potion.</p>
       <ol className="quiz-list">
         {questions.map((q) => {
           const a = answers[q.index];

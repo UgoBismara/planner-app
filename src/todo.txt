@@ -54,6 +54,7 @@ Wikichasse :
 - npm run check:wiki avant de livrer une modification des règles
 - Tri par XP : afficher le jour de tirage sur chaque carte (la liste n'est plus groupée par jour)
 - Plus ou moins : partager son score entre amis (classement du jour, même suite d'articles pour tous)
+- Ascension : ajuster PV et récompenses après quelques semaines (boss trop facile à A0 : 2 235 dégâts pour 190 PV)
 
 Natation :
 - Lot 2 : saisir les résultats des tests (distance max, chrono 100 m, mouvements par 25 m) avec record et courbe

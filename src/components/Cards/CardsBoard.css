@@ -3674,3 +3674,182 @@ button.relic:hover {
 .cal-legend .cal-day:last-child {
   margin-right: 0.3rem;
 }
+
+/* ── Potions, Ascension, « Jamais deux fois » ── */
+.tcg-fired li.potion {
+  background: color-mix(in srgb, #bf5af2 18%, transparent);
+  color: #bf5af2;
+}
+
+.potions {
+  margin-bottom: 0.75rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid color-mix(in srgb, #bf5af2 35%, var(--border));
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, #bf5af2 6%, var(--bg-card));
+}
+
+.potions-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  color: #bf5af2;
+}
+
+.potions-title {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.potions-active {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.potions-list {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+
+.potion {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.35rem 0.65rem;
+  border: 1.5px solid color-mix(in srgb, var(--potion) 55%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--potion) 12%, transparent);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.potion svg {
+  color: var(--potion);
+}
+
+.potion.sel {
+  border-color: var(--potion);
+  background: color-mix(in srgb, var(--potion) 24%, transparent);
+}
+
+.potion-detail {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: var(--radius-md, 10px);
+  background: color-mix(in srgb, var(--potion) 10%, var(--bg-elevated));
+}
+
+.potion-detail p {
+  flex: 1;
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-primary);
+}
+
+.potion-detail small {
+  color: var(--text-tertiary);
+}
+
+.potion-drink {
+  flex: none;
+  padding: 0.4rem 0.9rem;
+  border: none;
+  border-radius: 999px;
+  background: var(--potion);
+  color: #000;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.boss-asc-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  margin-left: 0.4rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, #ff9f0a 18%, transparent);
+  color: #ff9f0a;
+  letter-spacing: 0.02em;
+}
+
+.boss-asc {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0.55rem 0 0.15rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px dashed color-mix(in srgb, #ff9f0a 45%, var(--border));
+  border-radius: var(--radius-lg);
+}
+
+.boss-asc-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #ff9f0a;
+}
+
+.boss-asc button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1.5px solid color-mix(in srgb, #ff9f0a 55%, var(--border));
+  border-radius: 50%;
+  background: none;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.boss-asc button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.boss-asc strong {
+  min-width: 1.4em;
+  text-align: center;
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.boss-asc small {
+  flex-basis: 100%;
+  font-size: 0.72rem;
+  color: var(--text-tertiary);
+}
+
+.hunt-rescue {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.35rem;
+  margin: 0.2rem 0 0.35rem;
+  padding: 0.4rem 0.55rem;
+  border-radius: var(--radius-md, 10px);
+  background: color-mix(in srgb, #ff9f0a 14%, transparent);
+  font-size: 0.78rem;
+  color: var(--text-primary);
+}
+
+.hunt-rescue svg {
+  flex: none;
+  margin-top: 0.1rem;
+  color: #ff9f0a;
+}

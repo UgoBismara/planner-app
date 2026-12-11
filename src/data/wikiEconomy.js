@@ -15,6 +15,7 @@ import { quizBoard } from './wikiQuiz.js';
 import { aventBoard } from './wikiAvent.js';
 import { relicBoard, relicById, relicProduct, relicSum, relicsOn } from './wikiRelics.js';
 import { plusMoinsBoard } from './wikiPlusMoins.js';
+import { potionBoard, potionById, potionProduct, potionSum } from './wikiPotions.js';
 
 // Mission du jour : au moins une capture (la série repose dessus)
 export const MISSION_BONUS = 50;
@@ -27,8 +28,9 @@ export const ACH_POINTS_HIDDEN = 10;
 
 // Valeur d'une capture faite à `date`, avant le multiplicateur global (Savoir).
 // env : { fx, ids (atouts équipés ce jour-là), relics (reliques actives ce jour-là),
-//        sameDay (captures ce jour-là), streak, quizPerfectDays (Set des jours de quiz parfait) }
-// fired : ce qui s'est déclenché (modificateur du jour, atouts, reliques), pour l'affichage
+//        potions (ids des potions bues ce jour-là), sameDay (captures ce jour-là), streak,
+//        quizPerfectDays (Set des jours de quiz parfait) }
+// fired : ce qui s'est déclenché (modificateur du jour, atouts, reliques, potions), pour l'affichage
 export function scoreCard(card, date, env) {
   const info = {
     ...cardInfo(card, date, env.fx),
@@ -63,10 +65,18 @@ export function scoreCard(card, date, env) {
       fired.push({ id: `relic-${id}`, name: r.name, relic: true, ...e });
     }
   }
+  for (const [i, id] of (env.potions ?? []).entries()) {
+    const p = potionById(id);
+    const e = p?.effect?.(card, info);
+    if (e) {
+      effects.push(e);
+      fired.push({ id: `potion-${id}-${i}`, name: p.name, potion: true, ...e });
+    }
+  }
   return {
     xp: applyEffects(base, effects),
     fired,
-    atouts: fired.filter((f) => f.id !== 'modifier' && !f.relic).length,
+    atouts: fired.filter((f) => f.id !== 'modifier' && !f.relic && !f.potion).length,
     boss: bossFactor(card, date),
   };
 }
@@ -77,12 +87,26 @@ const countBy = (items, key) => {
   return m;
 };
 
-// relics : reliques choisies ({ [semaine]: { id, on } }) ; plusmoins : parties de « Plus ou moins »
-export function computeEconomy({ cards, caught, opened, fx, today, loadouts = {}, quiz = {}, avent = {}, relics = {}, plusmoins = {} }) {
+// relics : reliques choisies ({ [semaine]: { id, on } }) ; plusmoins : parties de « Plus ou moins » ;
+// potions : potions bues ({ [jour gagné]: jour bu }) ; ascension : niveaux du boss ({ [lundi]: niveau })
+export function computeEconomy({
+  cards,
+  caught,
+  opened,
+  fx,
+  today,
+  loadouts = {},
+  quiz = {},
+  avent = {},
+  relics = {},
+  plusmoins = {},
+  potions = {},
+  ascension = {},
+}) {
   const got = cards.filter((c) => caught[c.id]);
   const days = captureDays(cards, caught);
-  const { at: streakAt, best: bestStreak } = streakHistory(days, fx.freeze);
   const sameDay = countBy(got, (c) => caught[c.id]);
+  const { at: streakAt, best: bestStreak, repaired: streakRepairs } = streakHistory(days, fx.freeze, sameDay);
   // Recherches datées (Arène, Reliure dorée) : en vigueur à partir de leur jour
   const dayFx = fx.day ?? ((d) => dayEffects({}, d));
 
@@ -93,7 +117,10 @@ export function computeEconomy({ cards, caught, opened, fx, today, loadouts = {}
   const chests = chestsOf({ cards, caught, opened, fx });
   const quizzes = quizBoard(quiz, today, (d) => dayFx(d).quizMult);
   const advent = aventBoard({ days, opened: avent, today });
-  const plusMoins = plusMoinsBoard(plusmoins, today, (d) => dayFx(d).pmLives);
+  // Potions : gagnées par les quiz parfaits, effet le jour où elles sont bues
+  const pots = potionBoard({ perfectDays: quizzes.perfectDays, used: potions, today });
+  const pmLivesOn = (d) => dayFx(d).pmLives + potionSum(pots.on(d), 'pmLives');
+  const plusMoins = plusMoinsBoard(plusmoins, today, pmLivesOn);
   const relicsAt = (d) => relicsOn(relics, d);
   let defiXp = 0;
   let defiPoints = 0;
@@ -112,6 +139,7 @@ export function computeEconomy({ cards, caught, opened, fx, today, loadouts = {}
       fx,
       ids: loadoutOn(loadouts, d),
       relics: relicsAt(d),
+      potions: pots.on(d).map((p) => p.id),
       sameDay: sameDay.get(d),
       streak: streakAt.get(d),
       quizPerfectDays: quizzes.perfectDays,
@@ -124,8 +152,9 @@ export function computeEconomy({ cards, caught, opened, fx, today, loadouts = {}
     caught,
     perCard,
     today,
-    dmgMult: (d) => relicProduct(relicsAt(d), 'bossMult') * dayFx(d).bossMult,
+    dmgMult: (d) => relicProduct(relicsAt(d), 'bossMult') * dayFx(d).bossMult * potionProduct(pots.on(d), 'bossMult'),
     rewardMult: (d) => dayFx(d).bossRewardMult,
+    ascension,
   });
   const relicsBoard = relicBoard({
     picks: relics,
@@ -226,6 +255,16 @@ export function computeEconomy({ cards, caught, opened, fx, today, loadouts = {}
     relics: { ...relicsBoard, today: relicsAt(today), rerolls: relicSum(relicsAt(today), 'rerolls') },
     // Recherches datées en vigueur aujourd'hui (récompenses affichées, vies du Plus ou moins)
     lab: dayFx(today),
+    pmLives: pmLivesOn(today),
+    streakRepairs,
+    potions: {
+      owned: pots.owned,
+      today: pots.on(today),
+      drunk: pots.drunk,
+      maxSameDay: pots.maxSameDay,
+      extraCards: potionSum(pots.on(today), 'extraCards'),
+      rerolls: potionSum(pots.on(today), 'rerolls'),
+    },
   };
 }
 
@@ -237,6 +276,7 @@ export function previewCard(card, econ, fx, today) {
     fx,
     ids: econ.atouts.today,
     relics: econ.relics.today,
+    potions: econ.potions.today.map((p) => p.id),
     sameDay,
     streak,
     quizPerfectDays: econ.quizzes.perfectDays,

@@ -2,6 +2,7 @@ import {
   ALargeSmall,
   ArrowUpDown,
   Atom,
+  Bird,
   Amphora,
   Award,
   Boxes,
@@ -13,6 +14,7 @@ import {
   Diamond,
   Dumbbell,
   FlaskConical,
+  FlaskRound,
   Flame,
   FlipHorizontal,
   Footprints,
@@ -29,6 +31,7 @@ import {
   Lock,
   Magnet,
   Map as MapIcon,
+  Martini,
   Medal,
   Microscope,
   Mountain,
@@ -172,6 +175,14 @@ const ICONS = {
   'lab-arena': Swords,
   'lab-archives': Library,
   fond5: Microscope,
+  asc1: Mountain,
+  asc5: Mountain,
+  asc10: Crown,
+  asc20: Flame,
+  potion1: FlaskRound,
+  potion25: FlaskRound,
+  cocktail: Martini,
+  phoenix: Bird,
 };
 
 const fmtDate = (iso) =>
