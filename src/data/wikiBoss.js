@@ -136,8 +136,9 @@ export function bossFactor(card, date) {
 // Toutes les semaines depuis BOSS_START. perCard : { [id]: { xp } } (economy) ;
 // dmgMult(date) : multiplicateur de dégâts du jour (reliques, Labo), 1 par défaut ;
 // rewardMult(date) : multiplicateur de la récompense d'un boss vaincu ce jour-là ;
-// ascension : niveaux choisis ({ [lundi]: niveau })
-export function bossBoard({ cards, caught, perCard, today, dmgMult = () => 1, rewardMult = () => 1, ascension = {} }) {
+// ascension : niveaux choisis ({ [lundi]: niveau }) ; ahead(lundi) : niveaux au-dessus
+// du record permis cette semaine-là (5 avec la recherche « Corde de rappel »)
+export function bossBoard({ cards, caught, perCard, today, dmgMult = () => 1, rewardMult = () => 1, ascension = {}, ahead = () => ASC_AHEAD }) {
   const hits = new Map(); // semaine → [{ card, date, dmg }]
   for (const c of cards) {
     const d = caught[c.id];
@@ -156,7 +157,7 @@ export function bossBoard({ cards, caught, perCard, today, dmgMult = () => 1, re
   for (let w = first; w <= weekOf(today); w = addDays(w, 7)) {
     const boss = bossOf(w);
     const list = (hits.get(w) ?? []).sort((a, b) => a.date.localeCompare(b.date));
-    const maxLevel = Math.min(ASC_MAX, Math.max(0, bestAsc + ASC_AHEAD));
+    const maxLevel = Math.min(ASC_MAX, Math.max(0, bestAsc + ahead(w)));
     const picked = Number.isInteger(ascension?.[w]) ? ascension[w] : level;
     level = Math.max(0, Math.min(maxLevel, picked));
     const hp = ascHp(boss, level);

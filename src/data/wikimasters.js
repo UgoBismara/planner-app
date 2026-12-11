@@ -143,29 +143,31 @@ export function captureCounts(cards, caught) {
 
 // « Jamais deux fois » : un jour manqué ne casse pas la série si le jour du retour
 // compte au moins REPAIR_CAPTURES captures (deux jours manqués d'affilée la cassent,
-// sauf si le Gel de série couvre l'un des deux)
+// sauf si le Gel de série couvre l'un des deux). need(jour du retour) : captures
+// demandées ce jour-là (2 avec la recherche « Plumes de phénix »)
 export const REPAIR_CAPTURES = 3;
+const REPAIR = () => REPAIR_CAPTURES;
 
 // Série : jours consécutifs avec AU MOINS UNE capture (capturer plusieurs cartes
 // par jour dans WikiMasters est trop dur pour en faire la règle). Le jour en
 // cours ne casse pas la série tant qu'il n'est pas fini.
 // freeze (recherche « Gel de série ») : un jour sans capture est sauté sans
 // casser la série, au plus un tous les 7 jours
-export function streakOf(cards, caught, today, freeze = false) {
+export function streakOf(cards, caught, today, freeze = false, need = REPAIR) {
   const days = captureDays(cards, caught);
   if (days.size === 0) return 0;
-  return streakEndingAt(days, days.has(today) ? today : addDays(today, -1), freeze, undefined, captureCounts(cards, caught));
+  return streakEndingAt(days, days.has(today) ? today : addDays(today, -1), freeze, undefined, captureCounts(cards, caught), need);
 }
 
 // Série qui s'arrête au jour `end` (compris), en remontant le temps. counts : captures
 // par jour, pour le rattrapage « Jamais deux fois »
-function streakEndingAt(days, end, freeze, first = [...days].sort()[0], counts = null) {
+function streakEndingAt(days, end, freeze, first = [...days].sort()[0], counts = null, need = REPAIR) {
   let d = end;
   let streak = 0;
   let lastFrozen = null;
   while (d >= first) {
     if (days.has(d)) streak++;
-    else if (counts && (counts.get(addDays(d, 1)) ?? 0) >= REPAIR_CAPTURES) {
+    else if (counts && (counts.get(addDays(d, 1)) ?? 0) >= need(addDays(d, 1))) {
       // rattrapé par le jour suivant
     } else if (freeze && (!lastFrozen || daysBetween(d, lastFrozen) >= 7)) lastFrozen = d;
     else break;
@@ -177,31 +179,32 @@ function streakEndingAt(days, end, freeze, first = [...days].sort()[0], counts =
 // Série atteinte à chaque jour de capture et meilleure série, avec les mêmes
 // règles que streakOf (gel et rattrapage compris : le record ne peut pas être sous
 // la série affichée)
-export function streakHistory(days, freeze = false, counts = null) {
+export function streakHistory(days, freeze = false, counts = null, need = REPAIR) {
   const at = new Map();
   let best = 0;
   const sorted = [...days].sort();
   for (const d of sorted) {
-    const n = streakEndingAt(days, d, freeze, sorted[0], counts);
+    const n = streakEndingAt(days, d, freeze, sorted[0], counts, need);
     at.set(d, n);
     best = Math.max(best, n);
   }
-  // Jours manqués rattrapés : la veille capturée, le lendemain à REPAIR_CAPTURES captures
+  // Jours manqués rattrapés : la veille capturée, le lendemain assez de captures
   const repaired = counts
-    ? sorted.filter((d) => !days.has(addDays(d, 1)) && (counts.get(addDays(d, 2)) ?? 0) >= REPAIR_CAPTURES).length
+    ? sorted.filter((d) => !days.has(addDays(d, 1)) && (counts.get(addDays(d, 2)) ?? 0) >= need(addDays(d, 2))).length
     : 0;
   return { at, best, repaired };
 }
 
-// Série en danger : hier sans capture, mais REPAIR_CAPTURES captures aujourd'hui la
+// Série en danger : hier sans capture, mais assez de captures aujourd'hui la
 // sauveraient. → { streak (série une fois sauvée), have (captures du jour), need } ou null
-export function streakRescue(cards, caught, today, freeze = false) {
+export function streakRescue(cards, caught, today, freeze = false, need = REPAIR) {
   const days = captureDays(cards, caught);
   const counts = captureCounts(cards, caught);
   const have = counts.get(today) ?? 0;
-  if (have >= REPAIR_CAPTURES || days.size === 0) return null;
+  const want = need(today);
+  if (have >= want || days.size === 0) return null;
   const withToday = new Set([...days, today]);
-  const plain = streakEndingAt(withToday, today, freeze, undefined, new Map([...counts, [today, Math.max(have, 1)]]));
-  const saved = streakEndingAt(withToday, today, freeze, undefined, new Map([...counts, [today, REPAIR_CAPTURES]]));
-  return saved > plain ? { streak: saved, have, need: REPAIR_CAPTURES } : null;
+  const plain = streakEndingAt(withToday, today, freeze, undefined, new Map([...counts, [today, Math.max(have, 1)]]), need);
+  const saved = streakEndingAt(withToday, today, freeze, undefined, new Map([...counts, [today, want]]), need);
+  return saved > plain ? { streak: saved, have, need: want } : null;
 }

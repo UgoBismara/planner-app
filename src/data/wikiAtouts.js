@@ -197,8 +197,14 @@ export const EDITIONS = [
   { id: 'holo', name: 'Holographique', at: 30, boost: 0.5, color: '#ff6ad5' },
   { id: 'poly', name: 'Polychrome', at: 75, boost: 1, color: '#ff9f0a' },
 ];
-export const editionOf = (fires = 0) => [...EDITIONS].reverse().find((e) => fires >= e.at);
-export const nextEdition = (fires = 0) => EDITIONS.find((e) => fires < e.at) ?? null;
+// opts (recherches de l'Atelier) : scale (paliers ×0,8 avec « Établi »), boosts
+// (renforts de chaque édition avec « Vernis »). tier : rang de l'édition (0 à 3)
+export const editionsWith = (opts = {}) =>
+  EDITIONS.map((e, tier) => ({ ...e, tier, at: Math.round(e.at * (opts.scale ?? 1)), boost: opts.boosts?.[tier] ?? e.boost }));
+export const editionOf = (fires = 0, opts) => [...editionsWith(opts)].reverse().find((e) => fires >= e.at);
+export const nextEdition = (fires = 0, opts) => editionsWith(opts).find((e) => fires < e.at) ?? null;
+// Édition d'un rang de plus (« Écrin »), Polychrome au plus
+export const editionUp = (ed, opts) => editionsWith(opts)[Math.min(EDITIONS.length - 1, (ed?.tier ?? 0) + 1)];
 
 // Effet renforcé par une édition : « + » multiplié, « × » sur sa partie au-delà de 1
 export function boostEffect(e, boost = 0) {

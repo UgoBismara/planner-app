@@ -1,15 +1,16 @@
 import { useState } from 'react';
 import { Layers, Lock, LockOpen, Plus, Spade, Wand2, X } from 'lucide-react';
-import { ATOUTS, EDITIONS, SLOT_STEPS, atoutById, editionOf, nextEdition } from '../../data/wikiAtouts';
+import { ATOUTS, SLOT_STEPS, atoutById, editionOf, editionsWith, nextEdition } from '../../data/wikiAtouts';
 import { RelicShelf } from './RelicsPanel';
 
-// Édition d'un atout : celle en vigueur aujourd'hui (déclenchements des jours d'avant)
-// et, si un palier vient d'être franchi aujourd'hui, celle de demain
+// Édition d'un atout : celle en vigueur aujourd'hui (déclenchements des jours d'avant,
+// Écrin compris) et, si un palier vient d'être franchi aujourd'hui, celle de demain
 function EditionTag({ atouts, id }) {
-  const now = editionOf(atouts.firesBefore?.[id]);
-  const all = editionOf(atouts.fires?.[id]);
-  if (all.id === 'base') return null;
-  const ed = all.at > now.at ? all : now;
+  const opts = atouts.editionOpts;
+  const now = atouts.boosts?.get(id) ?? editionOf(atouts.firesBefore?.[id], opts);
+  const all = editionOf(atouts.fires?.[id], opts);
+  const ed = all.tier > now.tier ? all : now;
+  if (ed.tier === 0) return null;
   return (
     <span className="atout-edition" style={{ '--ed': ed.color }}>
       {ed.name}
@@ -19,10 +20,10 @@ function EditionTag({ atouts, id }) {
 }
 
 // Progression vers l'édition suivante (barre fine, détail au survol)
-function EditionBar({ fires = 0 }) {
-  const next = nextEdition(fires);
+function EditionBar({ fires = 0, opts }) {
+  const next = nextEdition(fires, opts);
   if (!next) return null;
-  const prev = editionOf(fires);
+  const prev = editionOf(fires, opts);
   const pct = ((fires - prev.at) / (next.at - prev.at)) * 100;
   return (
     <span className="atout-progress" title={`${fires} déclenchement${fires > 1 ? 's' : ''} · ${next.name} à ${next.at}`} aria-hidden="true">
@@ -115,8 +116,9 @@ export default function AtoutsView({ atouts, relics, modifier, locked, onSave })
       </h3>
       <p className="atouts-editions">
         <Layers size={13} aria-hidden="true" /> Un atout s’améliore à force de servir :{' '}
-        {EDITIONS.filter((e) => e.boost)
-          .map((e, i) => `${e.name} à ${e.at}${i === 0 ? ' déclenchements' : ''} (${e.boost === 1 ? 'effet doublé' : `+${e.boost * 100} %`})`)
+        {editionsWith(atouts.editionOpts)
+          .filter((e) => e.boost)
+          .map((e, i) => `${e.name} à ${e.at}${i === 0 ? ' déclenchements' : ''} (${e.boost >= 1 ? `effet ×${String(1 + e.boost).replace('.', ',')}` : `+${Math.round(e.boost * 100)} %`})`)
           .join(', ')}
         .
       </p>
@@ -142,7 +144,7 @@ export default function AtoutsView({ atouts, relics, modifier, locked, onSave })
                     <Lock size={11} aria-hidden="true" /> {a.unlock}
                   </span>
                 )}
-                {owned && <EditionBar fires={atouts.fires?.[a.id]} />}
+                {owned && <EditionBar fires={atouts.fires?.[a.id]} opts={atouts.editionOpts} />}
               </button>
             </li>
           );

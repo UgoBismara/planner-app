@@ -3,7 +3,7 @@
 // uniquement par l'appli) pour qu'un succès ne se reverrouille jamais.
 // Chaque succès rapporte des points de recherche (voir wikiEconomy.js).
 import { isDrawCard, isShiny, rarityOf, weekOf } from './wikimasters.js';
-import { ATOUTS, EDITIONS } from './wikiAtouts.js';
+import { ATOUTS, EDITIONS, editionOf } from './wikiAtouts.js';
 import { THEMES, themeIdOf, tierOf } from './wikiThemes.js';
 import { RESEARCH, fondLevel, researchCount } from './wikiResearch.js';
 
@@ -154,8 +154,11 @@ export function buildContext({ cards, caught, level, fx, econ, research = {} }) 
     mosaicFast: econ.mosaic.fast,
     events: econ.events.chosen,
     eventWins: econ.events.wins,
-    // Atouts ayant atteint une édition (d'après tous leurs déclenchements)
-    editions: (id) => Object.values(econ.atouts.fires).filter((n) => n >= EDITIONS.find((e) => e.id === id).at).length,
+    // Atouts ayant atteint une édition (d'après tous leurs déclenchements, paliers du jour)
+    editions: (id) => {
+      const tier = EDITIONS.findIndex((e) => e.id === id);
+      return Object.values(econ.atouts.fires).filter((n) => editionOf(n, econ.atouts.editionOpts).tier >= tier).length;
+    },
     research: researchCount(research),
     researchTotal: RESEARCH.length,
     branchDone: (b) => RESEARCH.filter((r) => r.branch === b).every((r) => research[r.id]),
@@ -291,6 +294,11 @@ export const ACHIEVEMENTS = [
   { id: 'laball', group: 'growth', name: 'Prix Nobel', desc: 'Terminer toutes les recherches', check: (x) => atLeast(x.research, x.researchTotal) },
   { id: 'lab-arena', group: 'growth', name: 'Champion de l’arène', desc: 'Terminer la branche Arène du Labo', check: (x) => flag(x.branchDone('arena')) },
   { id: 'lab-archives', group: 'growth', name: 'Archiviste', desc: 'Terminer la branche Archives du Labo', check: (x) => flag(x.branchDone('archives')) },
+  { id: 'lab-alchemy', group: 'growth', name: 'Alchimiste', desc: 'Terminer la branche Alchimie du Labo', check: (x) => flag(x.branchDone('alchemy')) },
+  { id: 'lab-glass', group: 'growth', name: 'Souffleur de verre', desc: 'Terminer la branche Verrerie du Labo', check: (x) => flag(x.branchDone('glass')) },
+  { id: 'lab-atelier', group: 'growth', name: 'Artisan', desc: 'Terminer la branche Atelier du Labo', check: (x) => flag(x.branchDone('atelier')) },
+  { id: 'lab-fate', group: 'growth', name: 'Maître du destin', desc: 'Terminer la branche Destin du Labo', check: (x) => flag(x.branchDone('fate')) },
+  { id: 'lab25', group: 'growth', name: 'Directeur de recherche', desc: 'Terminer 25 recherches', check: (x) => atLeast(x.research, 25) },
   { id: 'fond5', group: 'growth', name: 'Chercheur émérite', desc: 'Recherche fondamentale au niveau 5', check: (x) => atLeast(x.fond, 5) },
 
   { id: 'ghost', group: 'secret', hidden: true, name: 'Fantôme', desc: 'Capturer une carte que personne n’a lue en 30 jours', check: (x) => flag(x.got.some((c) => c.views === 0)) },

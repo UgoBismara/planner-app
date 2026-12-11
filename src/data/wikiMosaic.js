@@ -18,7 +18,13 @@ export const MOSAIC_START = '2026-12-11';
 const SIZES = [5, 6, 6, 7, 7, 8, 8];
 export const mosaicSize = (date) => SIZES[(new Date(`${date}T12:00:00`).getDay() + 6) % 7];
 
-export const mosaicReward = (size) => ({ xp: 12 * size, points: size >= 7 ? 3 : 2 });
+// Récompense d'une grille ; lab : recherches de la Verrerie en vigueur ce jour-là
+// (mosaicMult : « Vitrail doré », mosaicNoHintXp : « Œil de lynx », si aucun indice)
+export function mosaicReward(size, lab = {}, hints = null) {
+  const m = lab.mosaicMult ?? 1;
+  const bonus = hints === 0 ? (lab.mosaicNoHintXp ?? 0) : 0;
+  return { xp: 12 * size * m + bonus, points: (size >= 7 ? 3 : 2) * m };
+}
 // Secret « Doigts de fée » : une 8×8 en moins de FAST_SECONDS
 export const FAST_SECONDS = 180;
 
@@ -162,8 +168,9 @@ export function nextHint(m, cells) {
   return -1;
 }
 
-// Bilan des grilles résolues (le jour même, à partir de MOSAIC_START)
-export function mosaicBoard(records = {}, today) {
+// Bilan des grilles résolues (le jour même, à partir de MOSAIC_START) ;
+// fxDay(date) : recherches datées de la Verrerie
+export function mosaicBoard(records = {}, today, fxDay = () => ({})) {
   let solved = 0;
   let xp = 0;
   let points = 0;
@@ -173,7 +180,7 @@ export function mosaicBoard(records = {}, today) {
   for (const [date, r] of Object.entries(records ?? {})) {
     if (date < MOSAIC_START || date > today || !r || typeof r !== 'object') continue;
     const size = mosaicSize(date);
-    const rew = mosaicReward(size);
+    const rew = mosaicReward(size, fxDay(date), Number.isFinite(r.h) ? r.h : null);
     solved++;
     xp += rew.xp;
     points += rew.points;

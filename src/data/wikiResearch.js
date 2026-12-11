@@ -2,7 +2,9 @@
 // dépensés pour débloquer des améliorations du jeu. Comme l'XP, les points gagnés
 // sont recalculés à partir des captures ; seules les recherches débloquées (et les
 // relances utilisées) sont enregistrées, sous RESEARCH_KEY, écrite par l'appli seule.
-import { SHINY_RATE, captureDays, isDrawCard, isShiny, rarityOf } from './wikimasters.js';
+import { REPAIR_CAPTURES, SHINY_RATE, captureDays, isDrawCard, isShiny, rarityOf } from './wikimasters.js';
+import { ASC_AHEAD } from './wikiBoss.js';
+import { POTION_TTL } from './wikiPotions.js';
 
 export const RESEARCH_KEY = 'wikimasters-research';
 export const EMPTY_RESEARCH = { unlocked: {}, rerolls: {} };
@@ -20,6 +22,11 @@ export const BRANCHES = [
   { id: 'fortune', name: 'Fortune', desc: 'Coffres, quêtes et cartes brillantes' },
   { id: 'arena', name: 'Arène', desc: 'Boss, défis, quiz et Plus ou moins · dès le jour de la recherche' },
   { id: 'archives', name: 'Archives', desc: 'Reliques, albums et atouts' },
+  // Branches du 2026-12-11 : toutes datées (actives à partir du jour de la recherche)
+  { id: 'alchemy', name: 'Alchimie', desc: 'Des potions qui durent, plus nombreuses, plus fortes', isNew: true },
+  { id: 'glass', name: 'Verrerie', desc: 'La mosaïque du jour', isNew: true },
+  { id: 'atelier', name: 'Atelier', desc: 'Éditions et emplacements d’atouts', isNew: true },
+  { id: 'fate', name: 'Destin', desc: 'Événements, série et Ascension', isNew: true },
 ];
 
 // requires : recherche à débloquer avant. Dans chaque branche, l'ordre du tableau
@@ -61,6 +68,26 @@ export const RESEARCH = [
   { id: 'album1', branch: 'archives', name: 'Reliure dorée', desc: 'Page d’album complétée : récompense doublée (160 XP, 10 pts), dès le jour de la recherche', cost: 80, requires: 'relic1' },
   { id: 'dig', branch: 'archives', name: 'Fouilles', desc: 'Une relique de plus, à choisir tout de suite', cost: 150, requires: 'album1' },
   { id: 'pocket2', branch: 'archives', name: 'Double fond', desc: '+1 emplacement d’atout', cost: 300, requires: 'dig' },
+
+  { id: 'alembic', branch: 'alchemy', name: 'Alambic', desc: 'Les potions s’éventent en 14 jours au lieu de 7', cost: 50 },
+  { id: 'distill', branch: 'alchemy', name: 'Double distillation', desc: 'Chaque quiz parfait donne 2 potions', cost: 120, requires: 'alembic' },
+  { id: 'concentrate', branch: 'alchemy', name: 'Élixir concentré', desc: 'Potions plus fortes : rage ×3, érudition ×2, pioche et relance +3, seconde vue +2', cost: 180, requires: 'distill' },
+  { id: 'fountain', branch: 'alchemy', name: 'Fontaine de jouvence', desc: 'Une potion offerte chaque lundi', cost: 260, requires: 'concentrate' },
+
+  { id: 'loupe', branch: 'glass', name: 'Loupe de verrier', desc: 'Mosaïque : 2 indices offerts chaque jour, en plus des captures', cost: 40 },
+  { id: 'lynx', branch: 'glass', name: 'Œil de lynx', desc: 'Mosaïque résolue sans indice : +60 XP', cost: 80, requires: 'loupe' },
+  { id: 'stained', branch: 'glass', name: 'Vitrail doré', desc: 'Mosaïque : XP et points doublés', cost: 140, requires: 'lynx' },
+
+  { id: 'bench', branch: 'atelier', name: 'Établi', desc: 'Éditions plus rapides : 8, 24 et 60 déclenchements (au lieu de 10, 30 et 75)', cost: 70 },
+  { id: 'varnish', branch: 'atelier', name: 'Vernis', desc: 'Éditions plus fortes : +40 %, +75 %, effet ×2,5 (au lieu de +25 %, +50 %, doublé)', cost: 140, requires: 'bench' },
+  { id: 'ecrin', branch: 'atelier', name: 'Écrin', desc: 'L’atout du premier emplacement monte d’une édition', cost: 220, requires: 'varnish' },
+  { id: 'pocket3', branch: 'atelier', name: 'Troisième poche', desc: '+1 emplacement d’atout', cost: 400, requires: 'ecrin' },
+
+  { id: 'foresight', branch: 'fate', name: 'Clairvoyance', desc: 'Voir l’événement du lendemain', cost: 40 },
+  { id: 'loaded', branch: 'fate', name: 'Pièce truquée', desc: 'Pari du copiste : deux chances sur trois de gagner', cost: 90, requires: 'foresight' },
+  { id: 'patron', branch: 'fate', name: 'Mécénat', desc: 'Événements : points gagnés doublés', cost: 120, requires: 'loaded' },
+  { id: 'rebirth', branch: 'fate', name: 'Plumes de phénix', desc: '« Jamais deux fois » : 2 captures suffisent au lieu de 3', cost: 160, requires: 'patron' },
+  { id: 'rope', branch: 'fate', name: 'Corde de rappel', desc: 'Ascension : jusqu’à 5 niveaux au-dessus de ton record (au lieu de 3)', cost: 200, requires: 'rebirth' },
 ];
 
 // Recherche fondamentale : à racheter sans fin, de plus en plus chère. Niveau n
@@ -96,7 +123,8 @@ export const researchCount = (unlocked = {}) => RESEARCH.filter((r) => unlocked[
 export const DIG_RELIC = 'labo-fouilles';
 
 // Recherches qui n'agissent qu'à partir du jour où elles ont été faites : les
-// récompenses déjà gagnées ne bougent pas (une recherche ne se rembourse pas sur le passé)
+// récompenses déjà gagnées ne bougent pas (une recherche ne se rembourse pas sur le passé).
+// La date à passer dépend de l'effet : jour de la capture, du quiz, de la potion bue…
 export function dayEffects(unlocked = {}, date = '') {
   const on = (id) => Boolean(unlocked[id] && unlocked[id] <= date);
   return {
@@ -106,6 +134,27 @@ export function dayEffects(unlocked = {}, date = '') {
     defiMult: on('defi1') ? 2 : 1,
     pageMult: on('album1') ? 2 : 1,
     pmLives: on('pm1') ? 2 : 1,
+    // Alchimie : durée (dernier jour frais d'une potion), potions par quiz parfait (jour
+    // du quiz), potions renforcées (jour bu), potion du lundi
+    potionTtl: on('alembic') ? 2 * POTION_TTL : POTION_TTL,
+    potionsPerQuiz: on('distill') ? 2 : 1,
+    potionPotency: on('concentrate'),
+    freePotion: on('fountain'),
+    // Verrerie (jour de la mosaïque)
+    mosaicHints: on('loupe') ? 2 : 0,
+    mosaicNoHintXp: on('lynx') ? 60 : 0,
+    mosaicMult: on('stained') ? 2 : 1,
+    // Atelier (jour de la capture)
+    editionScale: on('bench') ? 0.8 : 1,
+    editionBoosts: on('varnish') ? [0, 0.4, 0.75, 1.5] : null,
+    ecrin: on('ecrin'),
+    // Destin : événement de demain visible, pari, points des événements (jour de
+    // l'événement), captures pour sauver la série (jour du retour), Ascension (fin de semaine)
+    foresight: on('foresight'),
+    flipOdds: on('loaded') ? 2 / 3 : 1 / 2,
+    eventPointsMult: on('patron') ? 2 : 1,
+    repairNeed: on('rebirth') ? REPAIR_CAPTURES - 1 : REPAIR_CAPTURES,
+    ascAhead: on('rope') ? ASC_AHEAD + 2 : ASC_AHEAD,
   };
 }
 
@@ -143,7 +192,7 @@ export function effectsOf(unlocked = {}) {
     shinyRate: has('shiny1') ? 0.07 : SHINY_RATE,
     shinyMult: has('shiny2') ? 3 : 2,
     questCount: has('quest1') ? 4 : 3,
-    atoutSlots: ['pocket', 'pocket2'].filter(has).length,
+    atoutSlots: ['pocket', 'pocket2', 'pocket3'].filter(has).length,
     relicChoices: has('relic1') ? 4 : 3,
     extraRelics: has('dig') ? [DIG_RELIC] : [],
     // Effets datés (Arène, Reliure dorée) en vigueur à une date

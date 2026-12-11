@@ -1,4 +1,4 @@
-import { Atom, BookOpen, Check, ChevronDown, Coins, FlaskConical, Layers, Library, Lock, Swords, Telescope } from 'lucide-react';
+import { Atom, BookOpen, Check, ChevronDown, Coins, Dice5, FlaskConical, FlaskRound, Grid3x3, Hammer, Layers, Library, Lock, Swords, Telescope } from 'lucide-react';
 import {
   BRANCHES,
   FOND,
@@ -13,7 +13,18 @@ import {
   statusOf,
 } from '../../data/wikiResearch';
 
-const BRANCH_ICONS = { collect: Layers, flair: Telescope, lore: BookOpen, fortune: Coins, arena: Swords, archives: Library };
+const BRANCH_ICONS = {
+  collect: Layers,
+  flair: Telescope,
+  lore: BookOpen,
+  fortune: Coins,
+  arena: Swords,
+  archives: Library,
+  alchemy: FlaskRound,
+  glass: Grid3x3,
+  atelier: Hammer,
+  fate: Dice5,
+};
 
 function ResearchNode({ r, unlocked, points, onResearch, busy }) {
   const st = statusOf(r, unlocked, points);
@@ -48,6 +59,9 @@ export default function ResearchView({ points, earned, unlocked, onResearch, bus
   const doneCount = researchCount(unlocked);
   const level = fondLevel(unlocked);
   const nextFond = fondNode(level + 1);
+  // Branches en cours d'abord, terminées (repliées) en bas
+  const finished = (b) => RESEARCH.filter((r) => r.branch === b.id).every((r) => unlocked[r.id]);
+  const branches = [...BRANCHES.filter((b) => !finished(b)), ...BRANCHES.filter(finished)];
 
   return (
     <div className="lab">
@@ -69,13 +83,13 @@ export default function ResearchView({ points, earned, unlocked, onResearch, bus
         </div>
       </div>
 
-      {BRANCHES.map((b) => {
+      {branches.map((b) => {
         const Icon = BRANCH_ICONS[b.id];
         const nodes = RESEARCH.filter((r) => r.branch === b.id);
         const done = nodes.filter((r) => unlocked[r.id]).length;
-        const list = (
+        const list = (items) => (
           <ol className="lab-nodes">
-            {nodes.map((r) => (
+            {items.map((r) => (
               <ResearchNode key={r.id} r={r} unlocked={unlocked} points={points} onResearch={onResearch} busy={busy} />
             ))}
           </ol>
@@ -92,20 +106,35 @@ export default function ResearchView({ points, earned, unlocked, onResearch, bus
                 </small>
                 <ChevronDown size={14} className="lab-branch-chevron" aria-hidden="true" />
               </summary>
-              {list}
+              {list(nodes)}
             </details>
           );
         }
+        // Branche en cours : seule la prochaine recherche est visible, le reste replié
+        const next = nodes.find((r) => !unlocked[r.id]);
+        const others = nodes.filter((r) => r !== next);
         return (
           <section key={b.id} className="lab-branch">
             <h3 className="lab-branch-title">
               <Icon size={16} aria-hidden="true" />
               {b.name}
+              {b.isNew && done === 0 && <span className="lab-new">Nouveau</span>}
               <small>
                 {b.desc} · {done}/{nodes.length}
               </small>
             </h3>
-            {list}
+            {list([next])}
+            {others.length > 0 && (
+              <details className="lab-more">
+                <summary>
+                  {[done > 0 && `${done} acquise${done > 1 ? 's' : ''}`, others.length > done && `${others.length - done} à suivre`]
+                    .filter(Boolean)
+                    .join(' · ')}
+                  <ChevronDown size={13} className="lab-branch-chevron" aria-hidden="true" />
+                </summary>
+                {list(others)}
+              </details>
+            )}
           </section>
         );
       })}

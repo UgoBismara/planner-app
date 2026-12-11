@@ -128,13 +128,14 @@ export const EVENTS = [
 
 export const eventById = (id) => EVENTS.find((e) => e.id === id);
 
-// Ce que fait un choix, en morceaux à afficher (XP avec le multiplicateur du Labo)
-export function optionParts(opt, xpMult = 1) {
+// Ce que fait un choix, en morceaux à afficher. lab : xpMult (multiplicateur du Labo),
+// flipOdds (« Pièce truquée »), eventPointsMult (« Mécénat »)
+export function optionParts(opt, { xpMult = 1, flipOdds = 1 / 2, eventPointsMult = 1 } = {}) {
   const parts = [];
   if (opt.points < 0) parts.push(`−${-opt.points} pts`);
   if (opt.xp) parts.push(`+${Math.round(opt.xp * xpMult)} XP`);
-  if (opt.points > 0) parts.push(`+${opt.points} pts`);
-  if (opt.flip) parts.push(`une chance sur deux : +${Math.round(opt.flip.xp * xpMult)} XP`);
+  if (opt.points > 0) parts.push(`+${opt.points * eventPointsMult} pts`);
+  if (opt.flip) parts.push(`${flipOdds > 0.5 ? 'deux chances sur trois' : 'une chance sur deux'} : +${Math.round(opt.flip.xp * xpMult)} XP`);
   if (opt.desc) parts.push(opt.desc);
   return parts;
 }
@@ -145,11 +146,13 @@ export function eventOf(date) {
   return EVENTS[Math.floor(rnd() * EVENTS.length)];
 }
 
-// Pari gagné ce jour-là ?
-export const flipWon = (date) => hash32(`event-flip:${date}`) % 2 === 0;
+// Pari gagné ce jour-là ? Tirage fixé par la date ; odds : chances de gagner (½, ⅔
+// avec « Pièce truquée » : un pari gagné à ½ l'est aussi à ⅔)
+export const flipWon = (date, odds = 1 / 2) => (hash32(`event-flip:${date}`) % 10000) / 10000 < odds;
 
-// picks : { [date]: index du choix } → gains, effets par jour, totaux
-export function eventBoard({ picks = {}, today }) {
+// picks : { [date]: index du choix } ; fxDay(date) : recherches datées du Destin
+// (flipOdds, eventPointsMult) → gains, effets par jour, totaux
+export function eventBoard({ picks = {}, today, fxDay = () => ({}) }) {
   let xp = 0;
   let points = 0;
   let chosen = 0;
@@ -162,11 +165,13 @@ export function eventBoard({ picks = {}, today }) {
     const opt = ev.options[idx];
     if (!opt) continue;
     chosen++;
+    const lab = fxDay(date);
     xp += opt.xp ?? 0;
-    points += opt.points ?? 0;
+    // Mécénat : seuls les gains doublent, pas les coûts
+    points += (opt.points ?? 0) * ((opt.points ?? 0) > 0 ? (lab.eventPointsMult ?? 1) : 1);
     if (opt.flip) {
       flips++;
-      if (flipWon(date)) {
+      if (flipWon(date, lab.flipOdds)) {
         wins++;
         xp += opt.flip.xp ?? 0;
       }

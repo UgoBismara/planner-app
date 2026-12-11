@@ -50,10 +50,10 @@ import PotionBelt from './PotionBelt';
 import EventCard from './EventCard';
 import MosaicPanel from './MosaicPanel';
 import { MOSAIC_KEY, MOSAIC_START, mosaicReward, mosaicSize } from '../../data/wikiMosaic';
-import { EVENTS_KEY, EVENT_START, flipWon, optionParts } from '../../data/wikiEvents';
+import { EVENTS_KEY, EVENT_START, eventOf, flipWon, optionParts } from '../../data/wikiEvents';
 import { RelicChoice } from './RelicsPanel';
 import { RELICS_KEY, relicById } from '../../data/wikiRelics';
-import { POTIONS_KEY, POTION_START, potionOf } from '../../data/wikiPotions';
+import { POTIONS_KEY, POTION_START, potionOf, strongOf } from '../../data/wikiPotions';
 import { ASC_KEY } from '../../data/wikiBoss';
 import { PM_KEY, PM_LENGTH, plusMoinsOf, pmRight, pmRun } from '../../data/wikiPlusMoins';
 import { QUIZ_KEY, QUIZ_SIZE, quizOf } from '../../data/wikiQuiz';
@@ -73,6 +73,7 @@ import {
   CARDS_PER_DAY,
   GAME_NAME,
   RARITIES,
+  addDays,
   isDrawCard,
   missedDays,
   isShiny,
@@ -234,9 +235,11 @@ export default function CardsBoard() {
   const levelStart = xpForLevel(level);
   const levelEnd = xpForLevel(level + 1);
   // Toutes les cartes comptent (tirage, commune, bonus) : une capture tient la série
-  const streak = streakOf(cards, caught, today, fx.freeze);
-  // « Jamais deux fois » : hier manqué, 3 captures aujourd'hui sauvent la série
-  const rescue = streakRescue(cards, caught, today, fx.freeze);
+  // « Jamais deux fois » : captures demandées le jour du retour (2 avec « Plumes de phénix »)
+  const repairNeed = (d) => fx.day(d).repairNeed;
+  const streak = streakOf(cards, caught, today, fx.freeze, repairNeed);
+  // Hier manqué : assez de captures aujourd'hui sauvent la série
+  const rescue = streakRescue(cards, caught, today, fx.freeze, repairNeed);
 
   const achContext = buildContext({ cards, caught, level, today, fx, econ, research: research.unlocked });
   const achResults = Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a.check(achContext)]));
@@ -481,14 +484,21 @@ export default function CardsBoard() {
       return { ...b, [today]: cur };
     });
     const perfect = list.filter((a) => a?.ok).length === QUIZ_SIZE;
-    const potion = perfect && today >= POTION_START ? ` Potion gagnée : ${potionOf(today).name}` : '';
+    // Double distillation : une seconde potion, sous la clé `${jour}~2`
+    const won = econ.lab.potionsPerQuiz >= 2 ? [potionOf(today), potionOf(`${today}~2`)] : [potionOf(today)];
+    const potion =
+      perfect && today >= POTION_START
+        ? won.length > 1
+          ? ` Potions gagnées : ${won.map((p) => p.name).join(' et ')}`
+          : ` Potion gagnée : ${won[0].name}`
+        : '';
     showToast({ kind: ok ? 'quest' : 'research', text: perfect ? `Quiz parfait !${potion}` : ok ? 'Bonne réponse !' : 'Raté…' }, perfect ? 3500 : 2200);
   };
 
   // Potion : bue aujourd'hui, effet pour toute la journée. Firestore relu avant d'écrire
   const drinkPotion = (date) => {
     if (potions[date]) return;
-    const p = potionOf(date);
+    const p = econ.lab.potionPotency ? strongOf(potionOf(date)) : potionOf(date);
     setPotionsNow((prev) => ({ ...prev, [date]: today }));
     writeStoredValue(POTIONS_KEY, (base) => {
       const b = base ?? {};
@@ -515,7 +525,7 @@ export default function CardsBoard() {
       if (b[today]) return null;
       return { ...b, [today]: rec };
     });
-    const rew = mosaicReward(mosaicSize(today));
+    const rew = mosaicReward(mosaicSize(today), econ.lab, rec.h);
     const time = rec.s ? ` en ${rec.s >= 60 ? `${Math.floor(rec.s / 60)} min ${String(rec.s % 60).padStart(2, '0')}` : `${rec.s} s`}` : '';
     showToast({ kind: 'level', text: `Mosaïque résolue${time} ! +${Math.round(rew.xp * fx.xpMult)} XP · +${rew.points} pts` }, 3500);
   };
@@ -532,12 +542,13 @@ export default function CardsBoard() {
       if (b[today] !== undefined) return null;
       return { ...b, [today]: index };
     });
+    const won = opt.flip && flipWon(today, econ.lab.flipOdds);
     const text = opt.flip
-      ? flipWon(today)
+      ? won
         ? `Pile ! +${Math.round(opt.flip.xp * fx.xpMult)} XP`
         : 'Face… le copiste garde sa mise'
-      : `${opt.label} — ${optionParts(opt, fx.xpMult).join(' · ')}`;
-    showToast({ kind: opt.flip && flipWon(today) ? 'level' : 'quest', text }, 3000);
+      : `${opt.label} — ${optionParts(opt, { ...econ.lab, xpMult: fx.xpMult }).join(' · ')}`;
+    showToast({ kind: won ? 'level' : 'quest', text }, 3000);
   };
 
   // Mini-boutons de l'onglet Cartes : ouvre « Défis » sur le bon panneau
@@ -711,7 +722,7 @@ export default function CardsBoard() {
       const chest = newChest ? ' Un coffre t’attend' : '';
       showToast({ kind: 'mission', text: `Journée parfaite ! +${gain} XP.${chest}` }, 3000);
     } else if (firstToday) {
-      const s = streakOf(cards, next, today, fx.freeze);
+      const s = streakOf(cards, next, today, fx.freeze, repairNeed);
       showToast({ kind: 'mission', text: `Mission du jour accomplie · série ${s} 🔥 · +${gain} XP${combo}` }, 3500);
     } else if (newChest) {
       showToast({ kind: 'bonus', text: `Coffre débloqué ! +${gain} XP` }, 3000);
@@ -885,7 +896,9 @@ export default function CardsBoard() {
                 today={today}
                 record={econ.mosaic.today}
                 board={econ.mosaic}
-                hintsMax={capturesToday}
+                hintsMax={capturesToday + econ.lab.mosaicHints}
+                freeHints={econ.lab.mosaicHints}
+                lab={econ.lab}
                 xpMult={fx.xpMult}
                 onSolved={solveMosaic}
               />
@@ -1021,7 +1034,16 @@ export default function CardsBoard() {
         )}
       </div>
 
-      {today >= EVENT_START && <EventCard key={today} today={econ.events.today} points={points} xpMult={fx.xpMult} onPick={pickEvent} />}
+      {today >= EVENT_START && (
+        <EventCard
+          key={today}
+          today={econ.events.today}
+          tomorrow={econ.lab.foresight ? eventOf(addDays(today, 1)) : null}
+          points={points}
+          lab={{ ...econ.lab, xpMult: fx.xpMult }}
+          onPick={pickEvent}
+        />
+      )}
 
       <PotionBelt potions={econ.potions} today={today} onDrink={drinkPotion} />
 

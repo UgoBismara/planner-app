@@ -7,10 +7,10 @@
 import { readFileSync } from 'node:fs';
 import { REPAIR_CAPTURES, addDays, captureCounts, captureDays, isDrawCard, streakHistory, streakOf, streakRescue } from '../src/data/wikimasters.js';
 import { ACHIEVEMENTS, buildContext } from '../src/data/wikiAchievements.js';
-import { ATOUTS, EDITION_START, EDITIONS, boostEffect, editionOf, loadoutOn, slotsOf } from '../src/data/wikiAtouts.js';
+import { ATOUTS, EDITION_START, EDITIONS, boostEffect, editionOf, editionUp, loadoutOn, slotsOf } from '../src/data/wikiAtouts.js';
 import { defiResults, modifierOf } from '../src/data/wikiDefi.js';
 import { ACH_POINTS, ACH_POINTS_HIDDEN, computeEconomy, previewCard } from '../src/data/wikiEconomy.js';
-import { DIG_RELIC, RESEARCH, dayEffects, effectsOf, fondLevel, pointsSpent, researchById, researchCount } from '../src/data/wikiResearch.js';
+import { BRANCHES, DIG_RELIC, RESEARCH, dayEffects, effectsOf, fondLevel, pointsSpent, researchById, researchCount } from '../src/data/wikiResearch.js';
 import { DIVISIONS, divisionIndex } from '../src/data/wikiSeason.js';
 import { ALBUM_PAGE, albumBoard } from '../src/data/wikiThemes.js';
 import { levelOf, weekOf } from '../src/data/wikimasters.js';
@@ -89,6 +89,15 @@ const rs = streakRescue(cards, missYesterday, today);
 check(rs && rs.streak === 19 && rs.have === 0, `Série en danger : ${JSON.stringify(rs)}`);
 check(streakRescue(cards, missYesterday, today, true) === null, 'Série en danger alors que le gel couvre hier');
 check(streakRescue(cards, one, today) === null, 'Série en danger sans jour manqué');
+// Plumes de phénix : 2 captures suffisent, à partir du jour de la recherche
+const day11two = cards.filter((c) => c.date === addDays(T0, 11)).slice(0, REPAIR_CAPTURES - 1);
+const twoCaught = { ...hole, ...Object.fromEntries(day11two.map((c) => [c.id, addDays(T0, 11)])) };
+const needAt = (u) => (d) => dayEffects({ rebirth: u }, d).repairNeed;
+check(streakOf(cards, twoCaught, today) === 8, 'Rattrapage à 2 captures sans Plumes de phénix');
+check(streakOf(cards, twoCaught, today, false, needAt(T0)) === 18, `Plumes de phénix : série ${streakOf(cards, twoCaught, today, false, needAt(T0))}`);
+check(streakOf(cards, twoCaught, today, false, needAt(addDays(T0, 12))) === 8, 'Plumes de phénix : réécrit un retour d’avant la recherche');
+check(streakHistory(captureDays(cards, twoCaught), false, captureCounts(cards, twoCaught), needAt(T0)).repaired === 1, 'Plumes de phénix : rattrapage non compté');
+check(streakRescue(cards, missYesterday, today, false, needAt(T0))?.need === REPAIR_CAPTURES - 1, 'Plumes de phénix : série en danger');
 
 // Défi : la carte commune compte le jour même seulement
 const communes = cards.filter((c) => c.commune);
@@ -225,6 +234,13 @@ if (eruditionDay) {
   const firesBefore = dec.filter((c) => c.date < after.date).length;
   check(fAfter.edition === editionOf(firesBefore).id && fAfter.mult === boostEffect({ mult: 1.25 }, editionOf(firesBefore).boost).mult, `Éditions : renfort ${fAfter.mult} (${fAfter.edition})`);
   check(crown.atouts.firesBefore.crown === dec.filter((c) => c.date < decToday).length, 'Éditions : déclenchements avant aujourd’hui');
+  // Écrin : l'atout du premier emplacement monte d'un rang, dès le jour de la recherche
+  const first = dec.find((c) => c.date === EDITION_START);
+  const plainEd = crown.perCard[first.id].fired.find((f) => f.id === 'crown').edition;
+  const withCase = computeEconomy({ cards: dec, caught: decAll, opened: {}, fx: effectsOf({ ecrin: EDITION_START }), today: decToday, loadouts: { [dec[0].date]: ['crown'] } });
+  const caseEd = withCase.perCard[first.id].fired.find((f) => f.id === 'crown').edition;
+  check(EDITIONS.findIndex((e) => e.id === caseEd) === Math.min(3, EDITIONS.findIndex((e) => e.id === plainEd) + 1), `Écrin : ${plainEd} → ${caseEd}`);
+  check(withCase.xp > crown.xp, 'Écrin : pas d’XP en plus');
   const prev = previewCard({ ...dec[0], id: 99999, date: decToday }, crown, fx, decToday).fired.find((f) => f.id === 'crown');
   check(prev?.edition === editionOf(crown.atouts.firesBefore.crown).id, 'Éditions : aperçu sans l’édition du jour');
 }
@@ -251,6 +267,9 @@ if (eruditionDay) {
   const future = computeEconomy({ cards: dec, caught: decAll, opened: {}, fx, today: decToday, events: { [addDays(decToday, 1)]: 0 } });
   check(future.xp === decBase.xp && future.points === decBase.points, 'Événement du futur compté');
   check(decBase.events.today.event.id === eventOf(decToday).id && decBase.events.today.option === null, 'Événement du jour');
+  // Corde de rappel : 5 niveaux au-dessus du record
+  const rope = computeEconomy({ cards: dec, caught: {}, opened: {}, fx: effectsOf({ rope: T0 }), today: decToday }).boss;
+  check(rope.current.maxLevel === ASC_AHEAD + 1, `Corde de rappel : niveau max ${rope.current.maxLevel}`);
 }
 
 // ── Mosaïque du jour : taille, indices, solution unique par logique, bilan ──
@@ -298,6 +317,78 @@ check(editionOf(0).id === 'base' && editionOf(9).id === 'base' && editionOf(10).
 check(boostEffect({ add: 30 }, 0.5).add === 45 && boostEffect({ mult: 1.5 }, 1).mult === 2 && boostEffect({ mult: 2 }, 0.25).mult === 2.25, 'Éditions : renfort des effets');
 check(boostEffect(null, 1) === null && boostEffect({ add: 10 }, 0).add === 10, 'Éditions : effet absent ou sans édition');
 check(EDITIONS.every((e, i) => i === 0 || e.at > EDITIONS[i - 1].at), 'Éditions : paliers dans l’ordre');
+
+// ── Nouvelles branches du Labo : chaque effet est daté (rien avant le jour de la recherche) ──
+{
+  const NEW = ['alchemy', 'glass', 'atelier', 'fate'];
+  for (const b of NEW) check(BRANCHES.some((x) => x.id === b) && RESEARCH.some((r) => r.branch === b), `Branche ${b} vide ou absente`);
+  for (const r of RESEARCH) check(BRANCHES.some((b) => b.id === r.branch), `Recherche ${r.id} : branche inconnue`);
+  const ids = RESEARCH.filter((r) => NEW.includes(r.branch)).map((r) => r.id);
+  const U = '2026-12-15';
+  const all = Object.fromEntries(ids.map((id) => [id, U]));
+  const plainFx = JSON.stringify(dayEffects({}, U));
+  check(JSON.stringify(dayEffects(all, addDays(U, -1))) === plainFx, 'Nouvelles recherches actives avant leur jour');
+  const after = dayEffects(all, U);
+  const base = dayEffects({}, U);
+  const changed = ['potionTtl', 'potionsPerQuiz', 'potionPotency', 'freePotion', 'mosaicHints', 'mosaicNoHintXp', 'mosaicMult', 'editionScale', 'editionBoosts', 'ecrin', 'foresight', 'flipOdds', 'eventPointsMult', 'repairNeed', 'ascAhead'];
+  for (const k of changed) check(JSON.stringify(after[k]) !== JSON.stringify(base[k]), `Recherche sans effet sur ${k}`);
+  check(slotsOf({ total: 60 }, effectsOf({ pocket: 'x', pocket2: 'x', pocket3: 'x' })) === 6, 'Troisième poche : emplacements');
+}
+// Alchimie
+{
+  const P0 = addDays(POTION_START, 2);
+  const fxAt = (u) => (d) => dayEffects(u, d);
+  const a1 = potionBoard({ perfectDays: new Set([P0]), today: addDays(P0, 10), fxDay: fxAt({ alembic: addDays(P0, 3) }) });
+  check(a1.owned.length === 1 && a1.owned[0].last === addDays(P0, 2 * POTION_TTL - 1), `Alambic : durée ${a1.owned[0]?.last}`);
+  const a2 = potionBoard({ perfectDays: new Set([P0]), today: addDays(P0, 10), fxDay: fxAt({ alembic: addDays(P0, POTION_TTL + 1) }) });
+  check(a2.owned.length === 0, 'Alambic : une potion déjà éventée revient');
+  const d2 = potionBoard({ perfectDays: new Set([P0, addDays(P0, 1)]), today: addDays(P0, 1), fxDay: fxAt({ distill: addDays(P0, 1) }) });
+  check(d2.owned.length === 3 && d2.owned.some((o) => o.date === `${addDays(P0, 1)}~2` && o.earned === addDays(P0, 1)), 'Double distillation : seconde potion');
+  const c1 = potionBoard({ perfectDays: new Set([P0]), used: { [P0]: P0 }, today: P0, fxDay: fxAt({ concentrate: P0 }) });
+  const c0 = potionBoard({ perfectDays: new Set([P0]), used: { [P0]: P0 }, today: P0, fxDay: fxAt({ concentrate: addDays(P0, 1) }) });
+  check(c1.on(P0)[0]?.concentrated && !c0.on(P0)[0]?.concentrated, 'Élixir concentré : potion bue non renforcée (ou renforcée avant la recherche)');
+  check(c1.on(P0)[0].desc !== c0.on(P0)[0].desc, 'Élixir concentré : description inchangée');
+  const fToday = addDays(P0, 20);
+  const fb = potionBoard({ today: fToday, fxDay: fxAt({ fountain: P0 }) });
+  const mondays = Array.from({ length: POTION_TTL }, (_, i) => addDays(fToday, -i)).filter((d) => d >= P0 && new Date(`${d}T12:00:00`).getDay() === 1);
+  check(fb.owned.length === mondays.length && fb.owned.every((o) => o.date.endsWith('~lundi')), `Fontaine de jouvence : ${fb.owned.length} potion(s) au lieu de ${mondays.length}`);
+  check(potionBoard({ today: fToday, fxDay: fxAt({}) }).owned.length === 0, 'Potion du lundi sans la Fontaine');
+}
+// Verrerie
+{
+  const d = addDays(MOSAIC_START, 3);
+  const base = mosaicReward(mosaicSize(d));
+  const at = (u) => (x) => dayEffects(u, x);
+  check(mosaicBoard({ [d]: { s: 60, h: 0 } }, d, at({ lynx: d })).xp === base.xp + 60, 'Œil de lynx : bonus sans indice');
+  check(mosaicBoard({ [d]: { s: 60, h: 1 } }, d, at({ lynx: d })).xp === base.xp, 'Œil de lynx : bonus avec indice');
+  const st = mosaicBoard({ [d]: { s: 60, h: 1 } }, d, at({ stained: d }));
+  check(st.xp === 2 * base.xp && st.points === 2 * base.points, 'Vitrail doré : récompense');
+  check(mosaicBoard({ [d]: { s: 60, h: 0 } }, d, at({ stained: addDays(d, 1), lynx: addDays(d, 1) })).xp === base.xp, 'Verrerie : réécrit une mosaïque d’avant la recherche');
+}
+// Atelier
+check(editionOf(8, { scale: 0.8 }).id === 'foil' && editionOf(7, { scale: 0.8 }).id === 'base' && editionOf(60, { scale: 0.8 }).id === 'poly', 'Établi : paliers');
+check(editionOf(30, { boosts: [0, 0.4, 0.75, 1.5] }).boost === 0.75 && editionOf(100, { boosts: [0, 0.4, 0.75, 1.5] }).boost === 1.5, 'Vernis : renforts');
+check(editionUp(editionOf(0)).id === 'foil' && editionUp(editionOf(500)).id === 'poly', 'Écrin : rang suivant');
+// Destin
+{
+  const days = Array.from({ length: 300 }, (_, i) => addDays(EVENT_START, i));
+  check(days.every((d) => !flipWon(d) || flipWon(d, 2 / 3)), 'Pièce truquée : un pari gagné devient perdu');
+  const w = days.filter((d) => flipWon(d, 2 / 3)).length;
+  check(w > 160 && w < 240, `Pièce truquée : ${w} paris gagnés sur 300`);
+  const plusDay = days.find((d) => eventOf(d).options.some((o) => o.points > 0));
+  const plusIdx = eventOf(plusDay).options.findIndex((o) => o.points > 0);
+  const pts = eventOf(plusDay).options[plusIdx].points;
+  const at = (u) => (x) => dayEffects(u, x);
+  check(eventBoard({ picks: { [plusDay]: plusIdx }, today: plusDay, fxDay: at({ patron: plusDay }) }).points === 2 * pts, 'Mécénat : points');
+  const costDay = days.find((d) => eventOf(d).options.some((o) => o.points < 0));
+  const costIdx = eventOf(costDay).options.findIndex((o) => o.points < 0);
+  check(eventBoard({ picks: { [costDay]: costIdx }, today: costDay, fxDay: at({ patron: costDay }) }).points === eventOf(costDay).options[costIdx].points, 'Mécénat : double aussi les coûts');
+  const luckyDay = days.find((d) => eventOf(d).options[0].flip && !flipWon(d) && flipWon(d, 2 / 3));
+  if (luckyDay) {
+    check(eventBoard({ picks: { [luckyDay]: 0 }, today: luckyDay, fxDay: at({ loaded: luckyDay }) }).wins === 1, 'Pièce truquée : pari');
+    check(eventBoard({ picks: { [luckyDay]: 0 }, today: luckyDay, fxDay: at({ loaded: addDays(luckyDay, 1) }) }).wins === 0, 'Pièce truquée : réécrit un pari d’avant la recherche');
+  }
+}
 
 // Économie complète : vide, tout capturé, avec atouts ; succès évaluables
 for (const [label, caught, lo] of [

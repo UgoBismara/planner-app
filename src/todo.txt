@@ -58,6 +58,7 @@ Wikichasse :
 - Mosaïque : glisser au doigt testé en simulation seulement, à essayer sur l’iPhone ; la grille en cours reste sur l’appareil (pas reprise sur un autre)
 - Éditions d’atouts : revoir les paliers (10/30/75) après quelques semaines, Humilité et Page blanche sont déjà Holographiques
 - Événements « ? » : 12 scènes pour l’instant, en ajouter (une potion à acheter, un atout prêté pour la journée…)
+- Labo : Écrin et Vernis rendent les atouts très forts (Page blanche passe Polychrome), revoir l’équilibre après quelques semaines ; Corde de rappel à surveiller si l’Ascension devient trop facile
 
 Natation :
 - Lot 2 : saisir les résultats des tests (distance max, chrono 100 m, mouvements par 25 m) avec record et courbe

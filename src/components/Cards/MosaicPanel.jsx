@@ -22,16 +22,17 @@ const nowMs = () => Date.now();
 const fmtTime = (s) => (s >= 60 ? `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s` : `${s} s`);
 
 // today : date du jour ; record : grille du jour déjà résolue ({ s, h }) ou null ;
-// board : econ.mosaic ; hintsMax : indices gagnés (une capture du jour = un indice) ;
+// board : econ.mosaic ; hintsMax : indices du jour (une capture = un indice, plus
+// freeHints offerts par la « Loupe de verrier ») ; lab : recherches de la Verrerie ;
 // onSolved({ s, h })
-export default function MosaicPanel({ today, record, board, hintsMax, xpMult, onSolved }) {
+export default function MosaicPanel({ today, record, board, hintsMax, freeHints = 0, lab = {}, xpMult, onSolved }) {
   const m = mosaicOf(today);
   const n = m.size;
   const [draft, setDraft] = useState(() => readDraft(today, n));
   const [mode, setMode] = useState('fill'); // fill | cross
   const drag = useRef(null);
   const gridRef = useRef(null);
-  const reward = mosaicReward(n);
+  const reward = mosaicReward(n, lab);
 
   // Nouveau jour, onglet resté ouvert : nouvelle grille
   const [draftDay, setDraftDay] = useState(today);
@@ -145,7 +146,8 @@ export default function MosaicPanel({ today, record, board, hintsMax, xpMult, on
           </small>
         </h3>
         <span className="mosaic-reward">
-          +{Math.round(reward.xp * xpMult)} XP · +{reward.points} pts
+          +{Math.round((solvedView ? mosaicReward(n, lab, record.h).xp : reward.xp) * xpMult)} XP · +{reward.points} pts
+          {!solvedView && lab.mosaicNoHintXp > 0 && <small> · +{Math.round(lab.mosaicNoHintXp * xpMult)} sans indice</small>}
         </span>
       </div>
 
@@ -225,7 +227,7 @@ export default function MosaicPanel({ today, record, board, hintsMax, xpMult, on
       )}
 
       <p className="mosaic-total">
-        {!solvedView && hintsMax === 0 && 'Chaque capture du jour donne un indice. '}
+        {!solvedView && hintsMax === freeHints && 'Chaque capture du jour donne un indice. '}
         {board.solved} mosaïque{board.solved > 1 ? 's' : ''} résolue{board.solved > 1 ? 's' : ''}
         {board.bestRun > 1 ? ` · ${board.bestRun} jours d’affilée au mieux` : ''}
       </p>

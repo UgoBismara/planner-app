@@ -8,14 +8,14 @@ import { chestProgress, chestsOf } from './wikiChests.js';
 import { dayEffects, pointsEarned } from './wikiResearch.js';
 import { albumBoard } from './wikiThemes.js';
 import { DEFI_REWARD, cardInfo, defiResults, modifierOf } from './wikiDefi.js';
-import { EDITION_START, applyEffects, atoutById, boostEffect, editionOf, loadoutOn, slotsOf, unlockedAtouts } from './wikiAtouts.js';
+import { EDITION_START, applyEffects, atoutById, boostEffect, editionOf, editionUp, loadoutOn, slotsOf, unlockedAtouts } from './wikiAtouts.js';
 import { seasonBoard } from './wikiSeason.js';
 import { bossBoard, bossFactor } from './wikiBoss.js';
 import { quizBoard } from './wikiQuiz.js';
 import { aventBoard } from './wikiAvent.js';
 import { relicBoard, relicById, relicProduct, relicSum, relicsOn } from './wikiRelics.js';
 import { plusMoinsBoard } from './wikiPlusMoins.js';
-import { potionBoard, potionById, potionProduct, potionSum } from './wikiPotions.js';
+import { potionBoard, potionProduct, potionSum } from './wikiPotions.js';
 import { mosaicBoard } from './wikiMosaic.js';
 import { eventBoard, eventOf, flipWon } from './wikiEvents.js';
 
@@ -30,7 +30,7 @@ export const ACH_POINTS_HIDDEN = 10;
 
 // Valeur d'une capture faite à `date`, avant le multiplicateur global (Savoir).
 // env : { fx, ids (atouts équipés ce jour-là), boosts (Map atout → édition atteinte),
-//        relics (reliques actives ce jour-là), potions (ids des potions bues ce jour-là),
+//        relics (reliques actives ce jour-là), potions (potions bues ce jour-là),
 //        events (effets de l'événement du jour), sameDay (captures ce jour-là), streak,
 //        quizPerfectDays (Set des jours de quiz parfait) }
 // fired : ce qui s'est déclenché (modificateur du jour, atouts, reliques, potions,
@@ -70,12 +70,11 @@ export function scoreCard(card, date, env) {
       fired.push({ id: `relic-${id}`, name: r.name, relic: true, ...e });
     }
   }
-  for (const [i, id] of (env.potions ?? []).entries()) {
-    const p = potionById(id);
+  for (const [i, p] of (env.potions ?? []).entries()) {
     const e = p?.effect?.(card, info);
     if (e) {
       effects.push(e);
-      fired.push({ id: `potion-${id}-${i}`, name: p.name, potion: true, ...e });
+      fired.push({ id: `potion-${p.id}-${i}`, name: p.name, potion: true, ...e });
     }
   }
   for (const ev of env.events ?? []) {
@@ -121,9 +120,9 @@ export function computeEconomy({
   const got = cards.filter((c) => caught[c.id]);
   const days = captureDays(cards, caught);
   const sameDay = countBy(got, (c) => caught[c.id]);
-  const { at: streakAt, best: bestStreak, repaired: streakRepairs } = streakHistory(days, fx.freeze, sameDay);
-  // Recherches datées (Arène, Reliure dorée) : en vigueur à partir de leur jour
+  // Recherches datées (Arène, Reliure dorée, nouvelles branches) : en vigueur à partir de leur jour
   const dayFx = fx.day ?? ((d) => dayEffects({}, d));
+  const { at: streakAt, best: bestStreak, repaired: streakRepairs } = streakHistory(days, fx.freeze, sameDay, (d) => dayFx(d).repairNeed);
 
   const defis = defiResults(cards, caught);
   const albums = albumBoard(cards, caught, (d) => dayFx(d).pageMult);
@@ -131,12 +130,12 @@ export function computeEconomy({
   const quests = questBoard({ cards, caught, today, fx });
   const chests = chestsOf({ cards, caught, opened, fx });
   // Événement du jour : gain immédiat ou effet sur sa journée
-  const evts = eventBoard({ picks: events, today });
+  const evts = eventBoard({ picks: events, today, fxDay: dayFx });
   const quizzes = quizBoard(quiz, today, (d) => dayFx(d).quizMult * potionProduct(evts.on(d), 'quizMult'));
   const advent = aventBoard({ days, opened: avent, today });
-  const mosaics = mosaicBoard(mosaic, today);
+  const mosaics = mosaicBoard(mosaic, today, dayFx);
   // Potions : gagnées par les quiz parfaits, effet le jour où elles sont bues
-  const pots = potionBoard({ perfectDays: quizzes.perfectDays, used: potions, today });
+  const pots = potionBoard({ perfectDays: quizzes.perfectDays, used: potions, today, fxDay: dayFx });
   // Effets de la journée hors cartes : potions bues et événement
   const boostsOn = (d) => [...pots.on(d), ...evts.on(d)];
   const pmLivesOn = (d) => dayFx(d).pmLives + potionSum(boostsOn(d), 'pmLives');
@@ -164,14 +163,14 @@ export function computeEconomy({
     if (d !== dayOf) {
       dayOf = d;
       if (d >= today && !firesBeforeToday) firesBeforeToday = { ...fires };
-      boosts = d >= EDITION_START ? editionBoosts(fires) : null;
+      boosts = editionBoosts(fires, d, loadoutOn(loadouts, d), dayFx(d));
     }
     const s = scoreCard(c, d, {
       fx,
       ids: loadoutOn(loadouts, d),
       boosts,
       relics: relicsAt(d),
-      potions: pots.on(d).map((p) => p.id),
+      potions: pots.on(d),
       events: evts.on(d),
       sameDay: sameDay.get(d),
       streak: streakAt.get(d),
@@ -190,6 +189,8 @@ export function computeEconomy({
     dmgMult: (d) => relicProduct(relicsAt(d), 'bossMult') * dayFx(d).bossMult * potionProduct(boostsOn(d), 'bossMult'),
     rewardMult: (d) => dayFx(d).bossRewardMult,
     ascension,
+    // Corde de rappel : en vigueur pour la semaine si faite au plus tard le dimanche
+    ahead: (w) => dayFx(addDays(w, 6)).ascAhead,
   });
   const relicsBoard = relicBoard({
     picks: relics,
@@ -226,7 +227,9 @@ export function computeEconomy({
     // Déclenchements (tous, et avant aujourd'hui : l'édition en vigueur aujourd'hui)
     fires,
     firesBefore: firesBeforeToday,
-    boosts: today >= EDITION_START ? editionBoosts(firesBeforeToday) : null,
+    boosts: editionBoosts(firesBeforeToday, today, loadoutOn(loadouts, today), dayFx(today)),
+    // Paliers et renforts des éditions en vigueur aujourd'hui (Établi, Vernis)
+    editionOpts: editionOptsOf(dayFx(today)),
   };
 
 
@@ -311,7 +314,7 @@ export function computeEconomy({
     mosaic: mosaics,
     events: {
       ...evts,
-      today: eventToday(events, today),
+      today: eventToday(events, today, dayFx(today)),
       effects: evts.on(today),
       extraCards: potionSum(evts.on(today), 'extraCards'),
       rerolls: potionSum(evts.on(today), 'rerolls'),
@@ -319,15 +322,25 @@ export function computeEconomy({
   };
 }
 
-// Édition atteinte par chaque atout d'après ses déclenchements
-const editionBoosts = (fires) => new Map(Object.entries(fires).map(([id, n]) => [id, editionOf(n)]));
+// Paliers et renforts des éditions d'après les recherches de l'Atelier d'un jour
+const editionOptsOf = (lab) => ({ scale: lab.editionScale ?? 1, boosts: lab.editionBoosts ?? undefined });
+
+// Édition de chaque atout un jour donné, d'après ses déclenchements des jours d'avant
+// (rien avant EDITION_START). Écrin : l'atout du premier emplacement monte d'un rang.
+function editionBoosts(fires, date, ids, lab) {
+  if (date < EDITION_START) return null;
+  const opts = editionOptsOf(lab);
+  const map = new Map(Object.entries(fires).map(([id, n]) => [id, editionOf(n, opts)]));
+  if (lab.ecrin && ids[0]) map.set(ids[0], editionUp(map.get(ids[0]) ?? editionOf(0, opts), opts));
+  return map;
+}
 
 // Événement du jour : la scène, le choix fait (ou null) et l'issue du pari
-function eventToday(picks, today) {
+function eventToday(picks, today, lab) {
   const event = eventOf(today);
   const pick = Number.isInteger(picks?.[today]) && event.options[picks[today]] ? picks[today] : null;
   const option = pick === null ? null : event.options[pick];
-  return { event, pick, option, won: option?.flip ? flipWon(today) : null };
+  return { event, pick, option, won: option?.flip ? flipWon(today, lab.flipOdds) : null };
 }
 
 // Ce que rapporterait la capture de `card` aujourd'hui, avec l'équipement du jour
@@ -339,7 +352,7 @@ export function previewCard(card, econ, fx, today) {
     ids: econ.atouts.today,
     boosts: econ.atouts.boosts,
     relics: econ.relics.today,
-    potions: econ.potions.today.map((p) => p.id),
+    potions: econ.potions.today,
     events: econ.events.effects,
     sameDay,
     streak,
