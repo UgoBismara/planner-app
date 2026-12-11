@@ -1,9 +1,11 @@
 import { Skull, Swords, Trophy } from 'lucide-react';
 import { BOSS_REWARD } from '../../data/wikiBoss';
 
-// boss : econ.boss ; xpMult : multiplicateur global pour la récompense affichée
-export default function BossPanel({ boss, xpMult }) {
-  const { boss: b, dealt, killedOn, hits } = boss.current;
+// boss : econ.boss ; xpMult : multiplicateur global pour la récompense affichée ;
+// rewardMult : récompense d'un boss vaincu aujourd'hui (« Butin de guerre »)
+export default function BossPanel({ boss, xpMult, rewardMult = 1 }) {
+  const { boss: b, dealt, killedOn, hits, reward } = boss.current;
+  const gain = killedOn ? reward : { xp: BOSS_REWARD.xp * rewardMult, points: BOSS_REWARD.points * rewardMult };
   const left = Math.max(0, b.hp - dealt);
   const pct = Math.max(0, (left / b.hp) * 100);
   const top = [...hits].sort((x, y) => y.dmg - x.dmg).slice(0, 3);
@@ -33,8 +35,8 @@ export default function BossPanel({ boss, xpMult }) {
       </p>
       <p className="boss-reward">
         {killedOn
-          ? `+${Math.round(BOSS_REWARD.xp * xpMult)} XP et +${BOSS_REWARD.points} pts gagnés`
-          : `Récompense : +${Math.round(BOSS_REWARD.xp * xpMult)} XP et +${BOSS_REWARD.points} pts · tes captures infligent leur XP en dégâts`}
+          ? `+${Math.round(gain.xp * xpMult)} XP et +${gain.points} pts gagnés`
+          : `Récompense : +${Math.round(gain.xp * xpMult)} XP et +${gain.points} pts · tes captures infligent leur XP en dégâts`}
         {boss.kills > 0 && ` · ${boss.kills} boss vaincu${boss.kills > 1 ? 's' : ''} au total`}
       </p>
       {top.length > 0 && (

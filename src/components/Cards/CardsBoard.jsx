@@ -198,7 +198,8 @@ export default function CardsBoard() {
   const rerollsLeft = Math.max(0, rerollsMax - (research.rerolls[today] ?? 0));
   const pmSeq = plusMoinsOf(today, cards, caught);
   const pmToday = plusmoins[today] ?? [];
-  const pmLeft = pmSeq.length && !pmRun(pmToday).over ? 1 : 0;
+  const pmLives = econ.lab.pmLives; // 2 avec « Seconde chance »
+  const pmLeft = pmSeq.length && !pmRun(pmToday, pmLives).over ? 1 : 0;
   const questions = quizOf(today, cards, caught);
   const quizToday = quiz[today] ?? [];
   const quizLeft = questions.length ? QUIZ_SIZE - quizToday.filter(Boolean).length : 0;
@@ -484,7 +485,7 @@ export default function CardsBoard() {
 
   // Plus ou moins : une réponse par manche, définitive
   const answerPm = (up) => {
-    if (!pmSeq.length || pmRun(pmToday).over) return;
+    if (!pmSeq.length || pmRun(pmToday, pmLives).over) return;
     const i = pmToday.length;
     const ok = pmRight(pmSeq[i], pmSeq[i + 1], up);
     const list = [...pmToday, ok];
@@ -495,7 +496,7 @@ export default function CardsBoard() {
       if (cur.length !== i) return null; // manche déjà jouée sur un autre appareil
       return { ...b, [today]: [...cur, ok] };
     });
-    const run = pmRun(list);
+    const run = pmRun(list, pmLives);
     showToast(
       ok
         ? { kind: run.perfect ? 'level' : 'quest', text: run.perfect ? 'Partie parfaite au Plus ou moins !' : `Bien vu ! ${run.score}/${PM_LENGTH}` }
@@ -510,7 +511,7 @@ export default function CardsBoard() {
     const grid = todayCards.map((c) => (caught[c.id] ? RARITY_EMOJI[rarityOf(c).id] ?? '🟩' : '⬛')).join('');
     const extras = [];
     if (quizToday.some(Boolean)) extras.push(`🧠 ${quizToday.filter((a) => a?.ok).length}/${QUIZ_SIZE}`);
-    if (pmToday.length) extras.push(`📈 ${pmRun(pmToday).score}/${PM_LENGTH}`);
+    if (pmToday.length) extras.push(`📈 ${pmRun(pmToday, pmLives).score}/${PM_LENGTH}`);
     extras.push(bossNow.killedOn ? '💀 boss vaincu' : `💀 ${Math.min(99, Math.round((bossNow.dealt / bossNow.boss.hp) * 100))} %`);
     const text = [
       `${GAME_NAME} · ${date}`,
@@ -781,15 +782,15 @@ export default function CardsBoard() {
       ) : view === 'quests' ? (
         <>
           <RelicChoice relics={econ.relics} onPick={pickRelic} />
-          <BossPanel boss={econ.boss} xpMult={fx.xpMult} />
-          <QuizPanel questions={questions} answers={quizToday} board={econ.quizzes} xpMult={fx.xpMult} onAnswer={answerQuiz} />
-          <PlusMoinsPanel seq={pmSeq} answers={pmToday} board={econ.plusMoins} xpMult={fx.xpMult} onAnswer={answerPm} />
+          <BossPanel boss={econ.boss} xpMult={fx.xpMult} rewardMult={econ.lab.bossRewardMult} />
+          <QuizPanel questions={questions} answers={quizToday} board={econ.quizzes} xpMult={fx.xpMult * econ.lab.quizMult} onAnswer={answerQuiz} />
+          <PlusMoinsPanel seq={pmSeq} answers={pmToday} lives={pmLives} board={econ.plusMoins} xpMult={fx.xpMult} onAnswer={answerPm} />
           <AventPanel advent={econ.advent} onOpen={openAvent} xpMult={fx.xpMult} />
           <SeasonPanel season={econ.season} defis={econ.defis} />
           <QuestsView quests={econ.quests} chests={econ.chests} progress={econ.chestProgress} fx={fx} today={today} onOpen={openChest} opening={opening} />
         </>
       ) : view === 'album' ? (
-        <AlbumView ctx={achContext} fx={fx} streak={streak} albums={econ.albums} sameDay={econ.sameDay} today={today} />
+        <AlbumView ctx={achContext} fx={fx} streak={streak} albums={econ.albums} pageMult={econ.lab.pageMult} sameDay={econ.sameDay} today={today} />
       ) : view === 'atouts' ? (
         <AtoutsView key={today} atouts={econ.atouts} relics={econ.relics} modifier={modifier} locked={atoutsLocked} onSave={saveLoadout} />
       ) : view === 'research' ? (
@@ -841,7 +842,7 @@ export default function CardsBoard() {
             {defiDone ? 'Défi réussi !' : 'Défi du jour'}
           </span>
           <span className="hunt-defi-reward">
-            +{Math.round(DEFI_REWARD.xp * fx.xpMult)} XP · carte ×{modifier.communeMult}
+            +{Math.round(DEFI_REWARD.xp * econ.lab.defiMult * fx.xpMult)} XP · carte ×{modifier.communeMult}
           </span>
         </div>
         <p className="hunt-defi-card">
@@ -894,7 +895,7 @@ export default function CardsBoard() {
         {pmSeq.length > 0 && (
           <button className={`hunt-mini-pm${pmLeft ? '' : ' done'}`} onClick={() => setView('quests')} title="Plus ou moins">
             <ArrowUpDown size={15} aria-hidden="true" />
-            <span className="hunt-mini-label">{pmToday.length === 0 ? 'Jouer' : `${pmRun(pmToday).score}/${PM_LENGTH}`}</span>
+            <span className="hunt-mini-label">{pmToday.length === 0 ? 'Jouer' : `${pmRun(pmToday, pmLives).score}/${PM_LENGTH}`}</span>
           </button>
         )}
       </div>

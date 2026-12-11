@@ -10,7 +10,7 @@
 import { hash32, rarityOf } from './wikimasters.js';
 
 export const RELICS_KEY = 'wikichasse-reliques';
-export const RELIC_CHOICES = 3;
+export const RELIC_CHOICES = 3; // 4 avec la recherche « Reliquaire »
 
 // effect(card, info) → { add } | { mult } | null, comme les atouts (info : voir wikiAtouts.js)
 // Effets hors cartes : rerolls (+ relances par jour), bossMult (dégâts contre le boss),
@@ -102,29 +102,32 @@ export function relicsOn(picks, date) {
     .map((p) => p.id);
 }
 
-// Trois reliques proposées pour le boss d'une semaine, parmi celles pas encore choisies
-export function relicOffer(week, picks) {
+// Reliques proposées pour le boss d'une semaine, parmi celles pas encore choisies
+// (les `count` premières d'un ordre tiré de la semaine : la 4e du « Reliquaire »
+// s'ajoute aux trois habituelles)
+export function relicOffer(week, picks, count = RELIC_CHOICES) {
   const owned = new Set(Object.values(picks ?? {}).map((p) => p?.id));
   return RELICS.filter((r) => !owned.has(r.id))
     .sort((a, b) => hash32(`relic:${week}:${a.id}`) - hash32(`relic:${week}:${b.id}`))
-    .slice(0, RELIC_CHOICES);
+    .slice(0, count);
 }
 
-// killedWeeks : semaines dont le boss est vaincu (bossBoard)
-export function relicBoard({ picks = {}, killedWeeks = [] }) {
+// killedWeeks : semaines dont le boss est vaincu (bossBoard) ; extra : choix en plus
+// offerts par le Labo (clés hors semaines, après les boss) ; choices : reliques proposées
+export function relicBoard({ picks = {}, killedWeeks = [], extra = [], choices = RELIC_CHOICES }) {
   const owned = Object.entries(picks)
     .filter(([, p]) => relicById(p?.id))
     .map(([week, p]) => ({ week, ...p }))
     .sort((a, b) => a.week.localeCompare(b.week));
   // Plus aucune relique à gagner : les boss suivants n'en proposent plus
   const left = RELICS.length - owned.length;
-  const pending = left > 0 ? killedWeeks.filter((w) => !picks[w]).sort() : [];
+  const pending = left > 0 ? [...killedWeeks.filter((w) => !picks[w]).sort(), ...extra.filter((k) => !picks[k])] : [];
   const week = pending[0] ?? null;
   return {
     owned,
     pending,
     week,
-    offer: week ? relicOffer(week, picks) : [],
+    offer: week ? relicOffer(week, picks, choices) : [],
     total: RELICS.length,
   };
 }

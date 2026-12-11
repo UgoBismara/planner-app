@@ -3,8 +3,9 @@ import { PM_GOOD, PM_LENGTH, PM_MIN_CARDS, PM_PERFECT, PM_STEP, pmRun } from '..
 
 const fmt = (n) => n.toLocaleString('fr-FR');
 
-// seq : plusMoinsOf(today) ; answers : réponses du jour [true, false…] ; onAnswer(up)
-export default function PlusMoinsPanel({ seq, answers, board, xpMult, onAnswer }) {
+// seq : plusMoinsOf(today) ; answers : réponses du jour [true, false…] ; lives : erreurs
+// permises (2 avec « Seconde chance ») ; onAnswer(up)
+export default function PlusMoinsPanel({ seq, answers, lives = 1, board, xpMult, onAnswer }) {
   if (seq.length === 0) {
     return (
       <section className="pm">
@@ -15,7 +16,7 @@ export default function PlusMoinsPanel({ seq, answers, board, xpMult, onAnswer }
       </section>
     );
   }
-  const run = pmRun(answers);
+  const run = pmRun(answers, lives);
   const i = answers.length;
   const from = seq[Math.min(i, PM_LENGTH - 1)];
   const to = seq[Math.min(i, PM_LENGTH - 1) + 1];
@@ -39,6 +40,7 @@ export default function PlusMoinsPanel({ seq, answers, board, xpMult, onAnswer }
           {last.ok ? <Check size={13} aria-hidden="true" /> : <X size={13} aria-hidden="true" />}
           <span>
             <strong>{last.b.title}</strong> : {fmt(last.b.views)} vues, contre {fmt(last.a.views)}
+            {!last.ok && !run.over && ' · Seconde chance utilisée, la partie continue'}
           </span>
         </p>
       )}
@@ -52,8 +54,8 @@ export default function PlusMoinsPanel({ seq, answers, board, xpMult, onAnswer }
       ) : (
         <>
           <p className="pm-hint">
-            La carte de droite a-t-elle plus ou moins de vues (30 jours) ? +{Math.round(PM_STEP.xp * xpMult)} XP par bonne réponse, fin à la
-            première erreur.
+            La carte de droite a-t-elle plus ou moins de vues (30 jours) ? +{Math.round(PM_STEP.xp * xpMult)} XP par bonne réponse,{' '}
+            {run.livesLeft > 1 ? 'une erreur pardonnée (Seconde chance), fin à la suivante.' : 'fin à la prochaine erreur.'}
           </p>
           <div className="pm-duel">
             <div className="pm-card">

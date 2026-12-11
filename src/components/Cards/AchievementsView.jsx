@@ -169,6 +169,9 @@ const ICONS = {
   pm5: ArrowUpDown,
   pm100: ArrowUpDown,
   oracle: Sparkles,
+  'lab-arena': Swords,
+  'lab-archives': Library,
+  fond5: Microscope,
 };
 
 const fmtDate = (iso) =>

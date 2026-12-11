@@ -8,8 +8,8 @@ import { addDays, captureDays, isDrawCard, streakHistory, streakOf } from '../sr
 import { ACHIEVEMENTS, buildContext } from '../src/data/wikiAchievements.js';
 import { ATOUTS, loadoutOn, slotsOf } from '../src/data/wikiAtouts.js';
 import { defiResults, modifierOf } from '../src/data/wikiDefi.js';
-import { computeEconomy, previewCard } from '../src/data/wikiEconomy.js';
-import { RESEARCH, effectsOf } from '../src/data/wikiResearch.js';
+import { ACH_POINTS, ACH_POINTS_HIDDEN, computeEconomy, previewCard } from '../src/data/wikiEconomy.js';
+import { DIG_RELIC, RESEARCH, dayEffects, effectsOf, fondLevel, pointsSpent, researchById, researchCount } from '../src/data/wikiResearch.js';
 import { DIVISIONS, divisionIndex } from '../src/data/wikiSeason.js';
 import { ALBUM_PAGE, albumBoard } from '../src/data/wikiThemes.js';
 import { levelOf, weekOf } from '../src/data/wikimasters.js';
@@ -129,6 +129,30 @@ check(pmRun(Array(PM_LENGTH).fill(true)).perfect, 'Plus ou moins : partie parfai
 check(!pmRun([true]).over, 'Plus ou moins : partie en cours terminée');
 const pmb = plusMoinsBoard({ [today]: [true, true, false], [addDays(today, -1)]: Array(PM_LENGTH).fill(true) }, today);
 check(pmb.correct === 2 + PM_LENGTH && pmb.best === PM_LENGTH && pmb.perfect === 1, 'Plus ou moins : bilan');
+// Seconde chance : une erreur pardonnée, fin à la deuxième (les réponses en trop ne comptent pas)
+const l1 = pmRun([true, false, true], 2);
+check(l1.score === 2 && !l1.over && l1.livesLeft === 1, 'Seconde chance : la partie doit continuer après une erreur');
+const l2 = pmRun([true, false, true, false, true], 2);
+check(l2.score === 2 && l2.over, 'Seconde chance : fin à la deuxième erreur');
+check(pmRun(Array(PM_LENGTH + 2).fill(true), 2).score === PM_LENGTH, 'Seconde chance : plus de manches que la suite');
+check(plusMoinsBoard({ [today]: [true, false, true] }, today, () => 2).correct === 2, 'Seconde chance : bilan');
+
+// Labo : recherche fondamentale sans fin, effets datés, reliques en plus
+check(researchById('fond3')?.cost === 200 && researchById('fond3').requires === 'fond2' && !researchById('fond0'), 'Recherche fondamentale : coût ou prérequis');
+const fondU = { fond1: T0, fond2: T0, xp1: T0 };
+check(fondLevel(fondU) === 2 && fondLevel({ fond2: T0 }) === 0, 'Recherche fondamentale : niveau');
+check(pointsSpent(fondU) === 100 + 150 + researchById('xp1').cost, 'Recherche fondamentale : points dépensés');
+check(Math.abs(effectsOf(fondU).xpMult - 1.16) < 1e-9, `Recherche fondamentale : XP ×${effectsOf(fondU).xpMult}`);
+check(researchCount(fondU) === 1, 'Recherche fondamentale comptée dans les recherches');
+check(dayEffects({ blade1: addDays(T0, 5) }, addDays(T0, 4)).bossMult === 1, 'Labo : effet daté actif avant la recherche');
+check(dayEffects({ blade1: addDays(T0, 5) }, addDays(T0, 5)).bossMult === 1.25, 'Labo : effet daté inactif le jour de la recherche');
+check(dayEffects({ blade1: T0, blade2: T0 }, T0).bossMult === 1.6, 'Labo : Lame runique');
+check(slotsOf({ total: 60 }, effectsOf({ pocket: 'x', pocket2: 'x' })) === 5, 'Double fond : emplacements');
+const offer4 = relicOffer(w0, {}, 4);
+check(offer4.length === 4 && JSON.stringify(offer4.slice(0, 3)) === JSON.stringify(relicOffer(w0, {})), 'Reliquaire : la 4e relique doit s’ajouter aux 3 habituelles');
+const rbDig = relicBoard({ picks: {}, killedWeeks: [w0], extra: effectsOf({ dig: T0 }).extraRelics, choices: 4 });
+check(rbDig.pending.length === 2 && rbDig.pending[1] === DIG_RELIC && rbDig.offer.length === 4, 'Fouilles : relique en plus');
+check(relicBoard({ picks: { [DIG_RELIC]: { id: 'plume', on: T0 } }, extra: [DIG_RELIC] }).pending.length === 0, 'Fouilles : relique déjà choisie reproposée');
 
 // Économie complète : vide, tout capturé, avec atouts ; succès évaluables
 const fx = effectsOf({});
@@ -156,6 +180,17 @@ for (const [label, caught, lo] of [
       check(purse.points === plain.points + 2 * plain.defis.count, 'Bourse de cuir : points des défis');
       const withPm = computeEconomy({ cards, caught, opened: {}, fx, today, plusmoins: { [today]: [true, true, false] } });
       check(withPm.xp > plain.xp, 'Plus ou moins ne rapporte rien');
+      // Recherches datées : faites au début, elles rapportent ; faites après coup, le passé ne bouge pas
+      const quiz = { [addDays(T0, 10)]: [{ id: 1, ok: true }, { id: 2, ok: true }, { id: 3, ok: true }] };
+      const arena = ['quiz1', 'defi1', 'album1'];
+      const labAt = (d) => effectsOf(Object.fromEntries(arena.map((id) => [id, d])));
+      const base = computeEconomy({ cards, caught, opened: {}, fx, today, quiz });
+      const labEarly = computeEconomy({ cards, caught, opened: {}, fx: labAt(T0), today, quiz });
+      const labLate = computeEconomy({ cards, caught, opened: {}, fx: labAt(addDays(today, 1)), today, quiz });
+      check(labEarly.points > base.points && labEarly.xp > base.xp, 'Arène / Reliure dorée : rien de gagné');
+      check(labLate.points === base.points && labLate.xp === base.xp, 'Une recherche datée réécrit le passé');
+      check(labEarly.quizzes.points === 2 * base.quizzes.points, 'Mémoire d’éléphant : points du quiz');
+      check(labEarly.albums.points === 2 * base.albums.points && base.albums.points > 0, 'Reliure dorée : pages');
     }
     console.log(`  ${label} : ${econ.xp} XP, niveau ${levelOf(econ.xp)}, ${econ.points} pts, division ${DIVISIONS[econ.season.division].name}`);
   } catch (e) {
@@ -185,10 +220,16 @@ if (file) {
   });
   const ctx = buildContext({ cards: real, caught: s.caught ?? {}, level: levelOf(econ.xp), fx: rfx, econ, research: s.research?.unlocked ?? {} });
   const done = ACHIEVEMENTS.filter((a) => a.check(ctx).done);
+  const earned = econ.points + done.reduce((t, a) => t + (a.hidden ? ACH_POINTS_HIDDEN : ACH_POINTS), 0);
   console.log(
     `  sauvegarde : ${econ.xp} XP (niveau ${levelOf(econ.xp)}), ${econ.points} pts, série ${streakOf(real, s.caught, realToday, rfx.freeze)} (record ${econ.bestStreak}),`,
     `division ${DIVISIONS[econ.season.division].name} (${econ.season.points} pts), ${econ.atouts.unlocked.length} atouts, ${econ.atouts.slots} emplacement(s),`,
     `${econ.albums.pages} pages d’album, ${econ.boss.kills} boss vaincus (${econ.relics.pending.length} relique(s) à choisir), ${done.length}/${ACHIEVEMENTS.length} succès`,
+  );
+  const unlocked = s.research?.unlocked ?? {};
+  console.log(
+    `  Labo : ${researchCount(unlocked)}/${RESEARCH.length} recherches, fondamentale niveau ${fondLevel(unlocked)},`,
+    `${earned} points gagnés (succès compris), ${earned - pointsSpent(unlocked)} disponibles`,
   );
 }
 

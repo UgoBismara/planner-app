@@ -79,7 +79,7 @@ function HuntCalendar({ sameDay, today }) {
 
 // ctx : contexte des succès (buildContext) pour les stats déjà calculées ;
 // albums : econ.albums (mosaïques page par page) ; sameDay : captures par jour (econ)
-export default function AlbumView({ ctx, fx, streak, albums, sameDay, today }) {
+export default function AlbumView({ ctx, fx, streak, albums, sameDay, today, pageMult = 1 }) {
   const got = ctx.got;
   const letters = new Set(got.map((c) => initialOf(c.title)).filter(Boolean));
   const shinies = got.filter((c) => isShiny(c, fx.shinyRate));
@@ -114,7 +114,7 @@ export default function AlbumView({ ctx, fx, streak, albums, sameDay, today }) {
       <h3 className="ach-group-title">
         Albums
         <small>
-          {albums.pages} page{albums.pages > 1 ? 's' : ''} complète{albums.pages > 1 ? 's' : ''} · +{PAGE_REWARD.xp} XP et +{PAGE_REWARD.points} pts par page
+          {albums.pages} page{albums.pages > 1 ? 's' : ''} complète{albums.pages > 1 ? 's' : ''} · +{PAGE_REWARD.xp * pageMult} XP et +{PAGE_REWARD.points * pageMult} pts par page
         </small>
       </h3>
       <ul className="album-mosaics">

@@ -1,6 +1,7 @@
 // « Plus ou moins » : mini-jeu du jour sur tes propres cartes. On voit les vues
 // (30 jours) d'un article et on devine si le suivant en a plus ou moins. La partie
-// s'arrête à la première erreur ou après PM_LENGTH bonnes réponses.
+// s'arrête à la première erreur (la deuxième avec « Seconde chance ») ou après
+// PM_LENGTH manches.
 //
 // La suite d'articles est tirée de la date (même suite sur tous les appareils toute
 // la journée), parmi les cartes capturées avant ce jour-là. Seules les réponses sont
@@ -31,15 +32,24 @@ export function plusMoinsOf(date, cards, caught) {
 // Bonne réponse ? (up : « plus »)
 export const pmRight = (from, to, up) => (up ? to.views > from.views : to.views < from.views);
 
-// Partie d'un jour : réponses enregistrées → score, terminée ?
-export function pmRun(list = []) {
-  const score = list.findIndex((ok) => !ok);
-  const s = score === -1 ? list.length : score;
-  return { score: s, over: score !== -1 || list.length >= PM_LENGTH, perfect: s >= PM_LENGTH };
+// Partie d'un jour : réponses enregistrées → score (bonnes réponses), terminée ?
+// lives : erreurs permises (2 avec la recherche « Seconde chance ») ; la partie
+// s'arrête à la dernière erreur permise ou après PM_LENGTH manches
+export function pmRun(list = [], lives = 1) {
+  let score = 0;
+  let misses = 0;
+  let played = 0;
+  for (const ok of list) {
+    if (misses >= lives || played >= PM_LENGTH) break;
+    played++;
+    if (ok) score++;
+    else misses++;
+  }
+  return { score, misses, livesLeft: lives - misses, over: misses >= lives || played >= PM_LENGTH, perfect: score >= PM_LENGTH };
 }
 
-// Bilan de toutes les parties
-export function plusMoinsBoard(runs = {}, today) {
+// Bilan de toutes les parties. livesOn(date) : erreurs permises ce jour-là
+export function plusMoinsBoard(runs = {}, today, livesOn = () => 1) {
   let correct = 0;
   let best = 0;
   let perfect = 0;
@@ -47,7 +57,7 @@ export function plusMoinsBoard(runs = {}, today) {
   let played = 0;
   for (const [date, list] of Object.entries(runs)) {
     if (date > today || !Array.isArray(list) || list.length === 0) continue;
-    const r = pmRun(list);
+    const r = pmRun(list, livesOn(date));
     played++;
     correct += r.score;
     best = Math.max(best, r.score);

@@ -53,30 +53,31 @@ export function quizOf(date, cards, caught) {
   });
 }
 
-// Bilan de toutes les réponses enregistrées
-export function quizBoard(answers = {}, today) {
+// Bilan de toutes les réponses enregistrées. multOn(date) : multiplicateur des
+// récompenses ce jour-là (recherche « Mémoire d'éléphant »)
+export function quizBoard(answers = {}, today, multOn = () => 1) {
   let correct = 0;
   let perfect = 0;
   let best = 0;
   let run = 0;
+  let xp = 0;
+  let points = 0;
   const perfectDays = new Set();
   for (const date of Object.keys(answers).sort()) {
     if (date > today) continue;
     const list = answers[date] ?? [];
     const ok = list.filter((a) => a?.ok).length;
+    const m = multOn(date);
     correct += ok;
+    xp += ok * QUIZ_REWARD.xp * m;
+    points += ok * QUIZ_REWARD.points * m;
     if (ok === QUIZ_SIZE) {
       perfect++;
       perfectDays.add(date);
       best = Math.max(best, ++run);
+      xp += QUIZ_PERFECT.xp * m;
+      points += QUIZ_PERFECT.points * m;
     } else if (list.filter(Boolean).length === QUIZ_SIZE) run = 0;
   }
-  return {
-    correct,
-    perfect,
-    perfectDays,
-    bestRun: best,
-    xp: correct * QUIZ_REWARD.xp + perfect * QUIZ_PERFECT.xp,
-    points: correct * QUIZ_REWARD.points + perfect * QUIZ_PERFECT.points,
-  };
+  return { correct, perfect, perfectDays, bestRun: best, xp, points };
 }

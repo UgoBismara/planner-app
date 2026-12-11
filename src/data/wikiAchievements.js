@@ -5,7 +5,7 @@
 import { isDrawCard, isShiny, rarityOf, weekOf } from './wikimasters.js';
 import { ATOUTS } from './wikiAtouts.js';
 import { THEMES, themeIdOf, tierOf } from './wikiThemes.js';
-import { RESEARCH } from './wikiResearch.js';
+import { RESEARCH, fondLevel, researchCount } from './wikiResearch.js';
 
 export const ACHIEVEMENTS_KEY = 'wikimasters-achievements';
 
@@ -145,8 +145,10 @@ export function buildContext({ cards, caught, level, fx, econ, research = {} }) 
     pmCorrect: econ.plusMoins.correct,
     pmBest: econ.plusMoins.best,
     pmPerfect: econ.plusMoins.perfect,
-    research: Object.keys(research).length,
+    research: researchCount(research),
     researchTotal: RESEARCH.length,
+    branchDone: (b) => RESEARCH.filter((r) => r.branch === b).every((r) => research[r.id]),
+    fond: fondLevel(research),
   };
 }
 
@@ -251,7 +253,7 @@ export const ACHIEVEMENTS = [
   { id: 'relic1', group: 'events', name: 'Butin de boss', desc: 'Choisir ta première relique', check: (x) => atLeast(x.relics, 1) },
   { id: 'relic5', group: 'events', name: 'Cabinet de curiosités', desc: 'Posséder 5 reliques', check: (x) => atLeast(x.relics, 5) },
   { id: 'relic-all', group: 'events', name: 'Musée', desc: 'Posséder toutes les reliques', check: (x) => atLeast(x.relics, x.relicsTotal) },
-  { id: 'pm5', group: 'events', name: 'Flair statistique', desc: '5 bonnes réponses d’affilée au Plus ou moins', check: (x) => atLeast(x.pmBest, 5) },
+  { id: 'pm5', group: 'events', name: 'Flair statistique', desc: '5 bonnes réponses dans une partie de Plus ou moins', check: (x) => atLeast(x.pmBest, 5) },
   { id: 'pm100', group: 'events', name: 'Statisticien', desc: '100 bonnes réponses au Plus ou moins', check: (x) => atLeast(x.pmCorrect, 100) },
   { id: 'avent24', group: 'events', name: 'Esprit de Noël', desc: 'Ouvrir les 24 cases du calendrier de l’Avent', check: (x) => atLeast(x.avent, 24) },
 
@@ -263,6 +265,9 @@ export const ACHIEVEMENTS = [
   { id: 'lab1', group: 'growth', name: 'Laborantin', desc: 'Terminer une recherche', check: (x) => atLeast(x.research, 1) },
   { id: 'lab10', group: 'growth', name: 'Savant', desc: 'Terminer 10 recherches', check: (x) => atLeast(x.research, 10) },
   { id: 'laball', group: 'growth', name: 'Prix Nobel', desc: 'Terminer toutes les recherches', check: (x) => atLeast(x.research, x.researchTotal) },
+  { id: 'lab-arena', group: 'growth', name: 'Champion de l’arène', desc: 'Terminer la branche Arène du Labo', check: (x) => flag(x.branchDone('arena')) },
+  { id: 'lab-archives', group: 'growth', name: 'Archiviste', desc: 'Terminer la branche Archives du Labo', check: (x) => flag(x.branchDone('archives')) },
+  { id: 'fond5', group: 'growth', name: 'Chercheur émérite', desc: 'Recherche fondamentale au niveau 5', check: (x) => atLeast(x.fond, 5) },
 
   { id: 'ghost', group: 'secret', hidden: true, name: 'Fantôme', desc: 'Capturer une carte que personne n’a lue en 30 jours', check: (x) => flag(x.got.some((c) => c.views === 0)) },
   { id: 'archeo', group: 'secret', hidden: true, name: 'Archéologue', desc: 'Capturer une carte à moins de 5 vues en 30 jours', check: (x) => flag(x.got.some((c) => typeof c.views === 'number' && c.views < 5)) },

@@ -179,12 +179,21 @@ export const nextTierOf = (count) => ALBUM_TIERS.find((t) => count < t.min) ?? n
 export const ALBUM_PAGE = 10;
 export const PAGE_REWARD = { xp: 80, points: 5 };
 
-export function albumBoard(cards, caught) {
+// rewardMult(date) : multiplicateur de la récompense d'une page complétée ce
+// jour-là (date de sa 10e carte ; recherche « Reliure dorée »)
+export function albumBoard(cards, caught, rewardMult = () => 1) {
+  let xp = 0;
+  let points = 0;
   const albums = THEMES.map((t) => {
     const got = cards
       .filter((c) => caught[c.id] && themeIdOf(c) === t.id)
       .sort((a, b) => caught[a.id].localeCompare(caught[b.id]) || a.title.localeCompare(b.title));
     const pages = Math.floor(got.length / ALBUM_PAGE);
+    for (let p = 1; p <= pages; p++) {
+      const m = rewardMult(caught[got[p * ALBUM_PAGE - 1].id]);
+      xp += PAGE_REWARD.xp * m;
+      points += PAGE_REWARD.points * m;
+    }
     return { theme: t, total: got.length, pages, page: got.slice(pages * ALBUM_PAGE) };
   });
   const pages = albums.reduce((s, a) => s + a.pages, 0);
@@ -192,7 +201,7 @@ export function albumBoard(cards, caught) {
     albums,
     pages,
     pagesByTheme: Object.fromEntries(albums.map((a) => [a.theme.id, a.pages])),
-    xp: pages * PAGE_REWARD.xp,
-    points: pages * PAGE_REWARD.points,
+    xp,
+    points,
   };
 }
