@@ -3853,3 +3853,437 @@ button.relic:hover {
   margin-top: 0.1rem;
   color: #ff9f0a;
 }
+
+/* ── Mosaïque du jour, événement « ? », éditions d'atouts ── */
+/* Avec la mosaïque : le boss sur toute la largeur, les mini-jeux dessous */
+.hunt-mini:has(.hunt-mini-mosaic) {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.hunt-mini:has(.hunt-mini-mosaic) > button {
+  flex: 1 1 0;
+}
+
+.hunt-mini:has(.hunt-mini-mosaic) > button:first-child {
+  flex-basis: 100%;
+}
+
+.hunt-mini:has(.hunt-mini-mosaic) .hunt-mini-hp {
+  flex: 0 1 140px;
+}
+
+.hunt-mini-mosaic svg {
+  color: #ff6ad5;
+  flex: none;
+}
+
+.hunt-mini-mosaic.done svg {
+  color: var(--success);
+}
+
+.hunt-mini-mosaic .hunt-mini-label {
+  font-variant-numeric: tabular-nums;
+}
+
+.hunt-anchor {
+  scroll-margin-top: 4.5rem;
+}
+
+.mosaic {
+  padding: 0.9rem 1rem;
+  margin-bottom: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
+}
+
+.mosaic.solved {
+  border-color: color-mix(in srgb, var(--mosaic) 45%, var(--border));
+}
+
+.mosaic-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.1rem 0.5rem;
+}
+
+.mosaic-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-size: 1rem;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.mosaic-title svg {
+  color: #ff6ad5;
+}
+
+.mosaic-title small {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+
+.mosaic-reward {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mosaic-hint,
+.mosaic-total {
+  margin: 0.3rem 0 0.6rem;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--text-tertiary);
+}
+
+.mosaic-total {
+  margin: 0.7rem 0 0;
+}
+
+.mosaic-grid {
+  --cell: min(34px, calc((100vw - 8.5rem) / var(--n)));
+  display: grid;
+  grid-template-columns: auto repeat(var(--n), var(--cell));
+  justify-content: center;
+  gap: 2px;
+  margin: 0.4rem auto 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.mosaic-clue {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.mosaic-clue.col {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 1px;
+  padding-bottom: 3px;
+  line-height: 1.05;
+}
+
+.mosaic-clue.row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: var(--cell);
+  padding-right: 6px;
+  white-space: nowrap;
+}
+
+.mosaic-clue.ok {
+  opacity: 0.35;
+}
+
+.mosaic-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--cell);
+  height: var(--cell);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-elevated);
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.mosaic-cell.on {
+  border-color: var(--text-primary);
+  background: var(--text-primary);
+}
+
+.mosaic-cell.cross {
+  background: transparent;
+}
+
+.mosaic-cell.hint {
+  box-shadow: inset 0 0 0 2px #ffd60a;
+}
+
+.mosaic.solved .mosaic-cell {
+  cursor: default;
+}
+
+.mosaic.solved .mosaic-cell.on {
+  border-color: var(--mosaic);
+  background: var(--mosaic);
+  animation: mosaic-pop 0.35s ease both;
+}
+
+@keyframes mosaic-pop {
+  from {
+    transform: scale(0.6);
+    opacity: 0.2;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mosaic.solved .mosaic-cell.on {
+    animation: none;
+  }
+}
+
+.mosaic-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.75rem;
+}
+
+.mosaic-modes {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+}
+
+.mosaic-modes button,
+.mosaic-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.36rem 0.5rem;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mosaic-modes button.on {
+  background: var(--bg-card);
+  color: var(--text-primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+
+.mosaic-tool {
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+}
+
+.mosaic-tool:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.mosaic-tool svg {
+  color: #ffd60a;
+}
+
+.mosaic-end {
+  margin: 0.75rem 0 0;
+  text-align: center;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.event {
+  margin-bottom: 0.75rem;
+  border: 1px solid color-mix(in srgb, #64d2ff 35%, var(--border));
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, #64d2ff 6%, var(--bg-card));
+}
+
+.event-head {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  width: 100%;
+  padding: 0.65rem 0.75rem;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.88rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.event-head > svg:first-child {
+  flex: none;
+  color: #64d2ff;
+}
+
+.event-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.event-chevron {
+  flex: none;
+  color: var(--text-tertiary);
+  transition: transform 0.15s;
+}
+
+.event.open .event-chevron {
+  transform: rotate(180deg);
+}
+
+.event-body {
+  padding: 0 0.75rem 0.75rem;
+}
+
+.event-text {
+  margin: 0 0 0.6rem;
+  font-size: 0.82rem;
+  font-style: italic;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.event-options {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.event-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.event-option strong {
+  font-size: 0.86rem;
+}
+
+.event-option span {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+}
+
+.event-option:hover:not(:disabled) {
+  border-color: #64d2ff;
+}
+
+.event-option:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.event-hint {
+  margin: 0.5rem 0 0;
+  font-size: 0.72rem;
+  color: var(--text-tertiary);
+}
+
+.event-done {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, #64d2ff 8%, var(--bg-card));
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.event-done svg {
+  flex: none;
+  margin-top: 0.1rem;
+  color: #64d2ff;
+}
+
+.event-done strong {
+  color: var(--text-primary);
+}
+
+.tcg-fired li.event {
+  background: color-mix(in srgb, #64d2ff 18%, transparent);
+  color: #64d2ff;
+}
+
+.tcg-fired li.edition.foil {
+  background: color-mix(in srgb, #8e9eff 18%, transparent);
+  color: #8e9eff;
+}
+
+.tcg-fired li.edition.holo {
+  background: color-mix(in srgb, #ff6ad5 18%, transparent);
+  color: #ff6ad5;
+}
+
+.tcg-fired li.edition.poly {
+  background: linear-gradient(90deg, color-mix(in srgb, #ff9f0a 22%, transparent), color-mix(in srgb, #ff6ad5 22%, transparent));
+  color: #ff9f0a;
+}
+
+.atout-edition {
+  display: inline-block;
+  margin-left: 0.2rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ed) 18%, transparent);
+  color: var(--ed);
+  font-size: 0.68rem;
+  font-weight: 700;
+  vertical-align: 1px;
+}
+
+.atout-progress {
+  display: block;
+  height: 3px;
+  margin-top: auto;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.atout-progress span {
+  display: block;
+  height: 100%;
+  background: var(--ed);
+  opacity: 0.85;
+}
+
+.atouts-editions {
+  margin: -0.25rem 0 0.6rem;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--text-tertiary);
+}
+
+.atouts-editions svg {
+  vertical-align: -2px;
+  color: #ff6ad5;
+}

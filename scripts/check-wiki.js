@@ -2,11 +2,12 @@
 // série à une capture par jour, défi, atouts, albums, saisons, économie complète.
 // Usage : npm run check:wiki
 //         npm run check:wiki -- sauvegarde.json   (rejoue aussi une vraie sauvegarde :
-//         { cards, bonus, commune, caught, research, chests, atouts, quiz, avent, reliques, plusmoins, potions, ascension }, lecture seule)
+//         { cards, bonus, commune, caught, research, chests, atouts, quiz, avent, reliques, plusmoins, potions, ascension,
+//           mosaique, evenements }, lecture seule)
 import { readFileSync } from 'node:fs';
 import { REPAIR_CAPTURES, addDays, captureCounts, captureDays, isDrawCard, streakHistory, streakOf, streakRescue } from '../src/data/wikimasters.js';
 import { ACHIEVEMENTS, buildContext } from '../src/data/wikiAchievements.js';
-import { ATOUTS, loadoutOn, slotsOf } from '../src/data/wikiAtouts.js';
+import { ATOUTS, EDITION_START, EDITIONS, boostEffect, editionOf, loadoutOn, slotsOf } from '../src/data/wikiAtouts.js';
 import { defiResults, modifierOf } from '../src/data/wikiDefi.js';
 import { ACH_POINTS, ACH_POINTS_HIDDEN, computeEconomy, previewCard } from '../src/data/wikiEconomy.js';
 import { DIG_RELIC, RESEARCH, dayEffects, effectsOf, fondLevel, pointsSpent, researchById, researchCount } from '../src/data/wikiResearch.js';
@@ -19,6 +20,8 @@ import { QUIZ_SIZE, clueOf, quizOf } from '../src/data/wikiQuiz.js';
 import { aventBoard } from '../src/data/wikiAvent.js';
 import { RELICS, relicBoard, relicOffer, relicsOn } from '../src/data/wikiRelics.js';
 import { PM_LENGTH, plusMoinsBoard, plusMoinsOf, pmRun } from '../src/data/wikiPlusMoins.js';
+import { FAST_SECONDS, MOSAIC_START, cluesOf, lineSolvable, mosaicBoard, mosaicOf, mosaicReward, mosaicSize, mosaicSolved, nextHint } from '../src/data/wikiMosaic.js';
+import { EVENTS, EVENT_START, eventBoard, eventOf, flipWon } from '../src/data/wikiEvents.js';
 
 const errors = [];
 const check = (cond, msg) => cond || errors.push(msg);
@@ -209,6 +212,93 @@ if (eruditionDay) {
   check(noDrink.potions.owned.length === (addDays(eruditionDay, POTION_TTL - 1) >= decToday ? 1 : 0), 'Potions : potion du quiz parfait absente');
 } else errors.push('Test des potions : aucun Élixir d’érudition sur 10 jours');
 
+// Éditions dans l'économie : Couronne équipée dès le début, déclenchée à chaque capture ;
+// renforcée seulement à partir d'EDITION_START, d'après les jours d'avant
+{
+  const crown = computeEconomy({ cards: dec, caught: decAll, opened: {}, fx, today: decToday, loadouts: { [dec[0].date]: ['crown'] } });
+  check(crown.atouts.fires.crown === dec.length, `Éditions : déclenchements ${crown.atouts.fires.crown}/${dec.length}`);
+  const before = dec.find((c) => c.date < EDITION_START);
+  const after = dec.filter((c) => c.date >= EDITION_START).at(-1);
+  const fBefore = crown.perCard[before.id].fired.find((f) => f.id === 'crown');
+  const fAfter = crown.perCard[after.id].fired.find((f) => f.id === 'crown');
+  check(fBefore.mult === 1.25 && !fBefore.edition, 'Éditions : une capture d’avant le lancement est renforcée');
+  const firesBefore = dec.filter((c) => c.date < after.date).length;
+  check(fAfter.edition === editionOf(firesBefore).id && fAfter.mult === boostEffect({ mult: 1.25 }, editionOf(firesBefore).boost).mult, `Éditions : renfort ${fAfter.mult} (${fAfter.edition})`);
+  check(crown.atouts.firesBefore.crown === dec.filter((c) => c.date < decToday).length, 'Éditions : déclenchements avant aujourd’hui');
+  const prev = previewCard({ ...dec[0], id: 99999, date: decToday }, crown, fx, decToday).fired.find((f) => f.id === 'crown');
+  check(prev?.edition === editionOf(crown.atouts.firesBefore.crown).id, 'Éditions : aperçu sans l’édition du jour');
+}
+
+// Mosaïque et événements dans l'économie
+{
+  const withMosaic = computeEconomy({ cards: dec, caught: decAll, opened: {}, fx, today: decToday, mosaic: { [decToday]: { s: 100, h: 1 } } });
+  check(withMosaic.xp === decBase.xp + mosaicReward(mosaicSize(decToday)).xp && withMosaic.points === decBase.points + mosaicReward(mosaicSize(decToday)).points, 'Mosaïque : récompense absente de l’économie');
+  const decDays = [...new Set(dec.map((c) => c.date))].filter((d) => d >= EVENT_START && d <= decToday);
+  const multDay = decDays.find((d) => eventOf(d).options.some((o) => o.effect));
+  if (multDay) {
+    const idx = eventOf(multDay).options.findIndex((o) => o.effect);
+    const ev = computeEconomy({ cards: dec, caught: decAll, opened: {}, fx, today: decToday, events: { [multDay]: idx } });
+    const pts = eventOf(multDay).options[idx].points ?? 0;
+    check(ev.xp > decBase.xp && ev.points === decBase.points + pts, `Événement ${eventOf(multDay).id} : effet sur les captures absent`);
+    check(dec.some((c) => c.date === multDay && ev.perCard[c.id].fired.some((f) => f.event)), 'Événement : effet non affiché sur les cartes');
+  } else errors.push('Test des événements : aucun effet sur les captures en décembre');
+  const ptsDay = decDays.find((d) => eventOf(d).options.some((o) => o.points > 0 && !o.effect));
+  if (ptsDay) {
+    const idx = eventOf(ptsDay).options.findIndex((o) => o.points > 0 && !o.effect);
+    const ev = computeEconomy({ cards: dec, caught: decAll, opened: {}, fx, today: decToday, events: { [ptsDay]: idx } });
+    check(ev.points === decBase.points + eventOf(ptsDay).options[idx].points && ev.xp === decBase.xp, 'Événement : points');
+  }
+  const future = computeEconomy({ cards: dec, caught: decAll, opened: {}, fx, today: decToday, events: { [addDays(decToday, 1)]: 0 } });
+  check(future.xp === decBase.xp && future.points === decBase.points, 'Événement du futur compté');
+  check(decBase.events.today.event.id === eventOf(decToday).id && decBase.events.today.option === null, 'Événement du jour');
+}
+
+// ── Mosaïque du jour : taille, indices, solution unique par logique, bilan ──
+for (let i = 0; i < 60; i++) {
+  const d = addDays(MOSAIC_START, i);
+  const m = mosaicOf(d);
+  const n = mosaicSize(d);
+  check(m.size === n && m.solution.length === n && m.solution.every((r) => r.length === n), `Mosaïque ${d} : taille`);
+  check(n === [8, 5, 6, 6, 7, 7, 8][new Date(`${d}T12:00:00`).getDay()], `Mosaïque ${d} : taille du jour de la semaine (${n})`);
+  check(m.rows.every((c, r) => c.join() === cluesOf(m.solution[r]).join()), `Mosaïque ${d} : indices des lignes`);
+  check(lineSolvable(m.rows, m.cols), `Mosaïque ${d} : pas résoluble sans deviner`);
+  check(mosaicSolved(m, m.solution.flat()), `Mosaïque ${d} : solution refusée`);
+  check(!mosaicSolved(m, Array(n * n).fill(false)), `Mosaïque ${d} : grille vide acceptée`);
+  const perfect = m.solution.flat().map((v) => (v ? '1' : 'x'));
+  check(nextHint(m, perfect) === -1 && nextHint(m, Array(n * n).fill('0')) === m.order[0], `Mosaïque ${d} : indices`);
+  check(new Set(m.order).size === n * n, `Mosaïque ${d} : ordre des indices`);
+}
+check(JSON.stringify(mosaicOf(MOSAIC_START)) === JSON.stringify(mosaicOf(MOSAIC_START)), 'Mosaïque : tirage non déterministe');
+{
+  const sat = Array.from({ length: 7 }, (_, i) => addDays(MOSAIC_START, i + 1)).find((d) => mosaicSize(d) === 8);
+  const later = addDays(sat, 2);
+  const mb = mosaicBoard({ [addDays(MOSAIC_START, -1)]: { s: 10, h: 0 }, [MOSAIC_START]: { s: 300, h: 2 }, [later]: { s: 90, h: 0 }, [sat]: { s: FAST_SECONDS - 1, h: 0 } }, later);
+  const want = [MOSAIC_START, later, sat].reduce((t, d) => t + mosaicReward(mosaicSize(d)).xp, 0);
+  check(mb.solved === 3 && mb.xp === want, `Mosaïque : bilan ${mb.solved} grilles, ${mb.xp} XP (avant le lancement compté ?)`);
+  check(mb.fast === 1 && mb.noHint === 2, `Mosaïque : 8×8 rapide ${mb.fast}, sans indice ${mb.noHint}`);
+  check(mosaicBoard({ [addDays(MOSAIC_START, 5)]: { s: 1, h: 0 } }, addDays(MOSAIC_START, 4)).solved === 0, 'Mosaïque : grille du futur comptée');
+}
+
+// ── Événements « ? » : choix, coûts, pari, effets ──
+unique(EVENTS.map((e) => e.id), 'Événements');
+for (const e of EVENTS) check(e.options.length === 2 && e.options.every((o) => o.label), `Événement ${e.id} : il faut 2 choix nommés`);
+check(eventOf(EVENT_START).id === eventOf(EVENT_START).id, 'Événements : tirage non déterministe');
+{
+  const days = Array.from({ length: 40 }, (_, i) => addDays(EVENT_START, i));
+  check(new Set(days.map((d) => eventOf(d).id)).size >= 6, 'Événements : trop peu de variété sur 40 jours');
+  const flipDays = days.filter((d) => eventOf(d).options[0].flip);
+  const wins = flipDays.filter(flipWon).length;
+  const eb = eventBoard({ picks: Object.fromEntries([...flipDays.map((d) => [d, 0]), [addDays(EVENT_START, -1), 0], [days[0], 7]]), today: days.at(-1) });
+  check(eb.chosen === flipDays.length && eb.flips === flipDays.length && eb.wins === wins, 'Événements : bilan des paris (ou choix invalide compté)');
+  check(eb.xp === wins * 300, `Événements : XP des paris ${eb.xp}`);
+}
+
+// ── Éditions d'atouts ──
+check(editionOf(0).id === 'base' && editionOf(9).id === 'base' && editionOf(10).id === 'foil' && editionOf(30).id === 'holo' && editionOf(500).id === 'poly', 'Éditions : paliers');
+check(boostEffect({ add: 30 }, 0.5).add === 45 && boostEffect({ mult: 1.5 }, 1).mult === 2 && boostEffect({ mult: 2 }, 0.25).mult === 2.25, 'Éditions : renfort des effets');
+check(boostEffect(null, 1) === null && boostEffect({ add: 10 }, 0).add === 10, 'Éditions : effet absent ou sans édition');
+check(EDITIONS.every((e, i) => i === 0 || e.at > EDITIONS[i - 1].at), 'Éditions : paliers dans l’ordre');
+
 // Économie complète : vide, tout capturé, avec atouts ; succès évaluables
 for (const [label, caught, lo] of [
   ['vide', {}, {}],
@@ -273,6 +363,8 @@ if (file) {
     plusmoins: s.plusmoins ?? {},
     potions: s.potions ?? {},
     ascension: s.ascension ?? {},
+    mosaic: s.mosaique ?? {},
+    events: s.evenements ?? {},
   });
   const ctx = buildContext({ cards: real, caught: s.caught ?? {}, level: levelOf(econ.xp), fx: rfx, econ, research: s.research?.unlocked ?? {} });
   const done = ACHIEVEMENTS.filter((a) => a.check(ctx).done);
@@ -282,6 +374,10 @@ if (file) {
     `division ${DIVISIONS[econ.season.division].name} (${econ.season.points} pts), ${econ.atouts.unlocked.length} atouts, ${econ.atouts.slots} emplacement(s),`,
     `${econ.albums.pages} pages d’album, ${econ.boss.kills} boss vaincus (${econ.relics.pending.length} relique(s) à choisir), ${done.length}/${ACHIEVEMENTS.length} succès`,
   );
+  const eds = Object.entries(econ.atouts.fires)
+    .sort((a, b) => b[1] - a[1])
+    .map(([id, f]) => `${ATOUTS.find((a) => a.id === id)?.name ?? id} ${f}${editionOf(f).id !== 'base' ? ` (${editionOf(f).name})` : ''}`);
+  console.log(`  Atouts déclenchés : ${eds.join(', ') || 'aucun'}`);
   const unlocked = s.research?.unlocked ?? {};
   console.log(
     `  Labo : ${researchCount(unlocked)}/${RESEARCH.length} recherches, fondamentale niveau ${fondLevel(unlocked)},`,

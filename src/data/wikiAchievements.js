@@ -3,7 +3,7 @@
 // uniquement par l'appli) pour qu'un succès ne se reverrouille jamais.
 // Chaque succès rapporte des points de recherche (voir wikiEconomy.js).
 import { isDrawCard, isShiny, rarityOf, weekOf } from './wikimasters.js';
-import { ATOUTS } from './wikiAtouts.js';
+import { ATOUTS, EDITIONS } from './wikiAtouts.js';
 import { THEMES, themeIdOf, tierOf } from './wikiThemes.js';
 import { RESEARCH, fondLevel, researchCount } from './wikiResearch.js';
 
@@ -149,6 +149,13 @@ export function buildContext({ cards, caught, level, fx, econ, research = {} }) 
     potionsDrunk: econ.potions.drunk,
     potionsSameDay: econ.potions.maxSameDay,
     streakRepairs: econ.streakRepairs,
+    mosaics: econ.mosaic.solved,
+    mosaicRun: econ.mosaic.bestRun,
+    mosaicFast: econ.mosaic.fast,
+    events: econ.events.chosen,
+    eventWins: econ.events.wins,
+    // Atouts ayant atteint une édition (d'après tous leurs déclenchements)
+    editions: (id) => Object.values(econ.atouts.fires).filter((n) => n >= EDITIONS.find((e) => e.id === id).at).length,
     research: researchCount(research),
     researchTotal: RESEARCH.length,
     branchDone: (b) => RESEARCH.filter((r) => r.branch === b).every((r) => research[r.id]),
@@ -244,6 +251,9 @@ export const ACHIEVEMENTS = [
   { id: 'atout5', group: 'atouts', name: 'Main de joueur', desc: 'Débloquer 5 atouts', check: (x) => atLeast(x.atoutsUnlocked, 5) },
   { id: 'atout-all', group: 'atouts', name: 'Joker', desc: 'Débloquer tous les atouts', check: (x) => atLeast(x.atoutsUnlocked, x.atoutsTotal) },
   { id: 'slots3', group: 'atouts', name: 'Arsenal', desc: 'Avoir 3 emplacements d’atout', check: (x) => atLeast(x.slots, 3) },
+  { id: 'edition-foil', group: 'atouts', name: 'Brillant', desc: 'Un atout en édition Brillante (10 déclenchements)', check: (x) => atLeast(x.editions('foil'), 1) },
+  { id: 'edition-holo', group: 'atouts', name: 'Hologramme', desc: 'Un atout en édition Holographique (30 déclenchements)', check: (x) => atLeast(x.editions('holo'), 1) },
+  { id: 'edition-poly', group: 'atouts', name: 'Polychrome', desc: 'Un atout en édition Polychrome (75 déclenchements)', check: (x) => atLeast(x.editions('poly'), 1) },
 
   { id: 'boss1', group: 'events', name: 'Chasseur de boss', desc: 'Vaincre un boss de la semaine', check: (x) => atLeast(x.bosses, 1) },
   { id: 'boss5', group: 'events', name: 'Tueur de géants', desc: 'Vaincre 5 boss', check: (x) => atLeast(x.bosses, 5) },
@@ -264,6 +274,11 @@ export const ACHIEVEMENTS = [
   { id: 'asc10', group: 'events', name: 'Au sommet', desc: 'Vaincre un boss en Ascension 10', check: (x) => atLeast(x.bestAsc, 10) },
   { id: 'potion1', group: 'events', name: 'Apprenti alchimiste', desc: 'Boire une potion', check: (x) => atLeast(x.potionsDrunk, 1) },
   { id: 'potion25', group: 'events', name: 'Grand alchimiste', desc: 'Boire 25 potions', check: (x) => atLeast(x.potionsDrunk, 25) },
+  { id: 'mosaic1', group: 'events', name: 'Premier carreau', desc: 'Résoudre une mosaïque du jour', check: (x) => atLeast(x.mosaics, 1) },
+  { id: 'mosaic10', group: 'events', name: 'Maître verrier', desc: 'Résoudre 10 mosaïques du jour', check: (x) => atLeast(x.mosaics, 10) },
+  { id: 'mosaicrun7', group: 'events', name: 'Vitrail', desc: 'Résoudre la mosaïque 7 jours d’affilée', check: (x) => atLeast(x.mosaicRun, 7) },
+  { id: 'event1', group: 'events', name: 'Curieux', desc: 'Faire un choix à l’événement du jour', check: (x) => atLeast(x.events, 1) },
+  { id: 'event30', group: 'events', name: 'Aventurier', desc: 'Faire 30 choix d’événement', check: (x) => atLeast(x.events, 30) },
   { id: 'avent24', group: 'events', name: 'Esprit de Noël', desc: 'Ouvrir les 24 cases du calendrier de l’Avent', check: (x) => atLeast(x.avent, 24) },
 
   { id: 'lvl5', group: 'growth', name: 'Montée en grade', desc: 'Atteindre le niveau 5', check: (x) => atLeast(x.level, 5) },
@@ -293,6 +308,9 @@ export const ACHIEVEMENTS = [
   { id: 'phoenix', group: 'secret', hidden: true, name: 'Phénix', desc: 'Sauver ta série avec 3 captures après un jour manqué', check: (x) => atLeast(x.streakRepairs, 1) },
   { id: 'cocktail', group: 'secret', hidden: true, name: 'Cocktail', desc: 'Boire 3 potions le même jour', check: (x) => atLeast(x.potionsSameDay, 3) },
   { id: 'asc20', group: 'secret', hidden: true, name: 'Sans limite', desc: 'Vaincre un boss en Ascension 20', check: (x) => atLeast(x.bestAsc, 20) },
+  { id: 'fairy', group: 'secret', hidden: true, name: 'Doigts de fée', desc: 'Résoudre une mosaïque 8×8 en moins de 3 minutes', check: (x) => atLeast(x.mosaicFast, 1) },
+  { id: 'gambler', group: 'secret', hidden: true, name: 'Coup de poker', desc: 'Gagner le pari du copiste', check: (x) => atLeast(x.eventWins, 1) },
+  { id: 'luxe', group: 'secret', hidden: true, name: 'Édition de luxe', desc: '5 atouts en édition Holographique ou mieux', check: (x) => atLeast(x.editions('holo'), 5) },
   { id: 'late', group: 'secret', hidden: true, name: 'Mieux vaut tard', desc: 'Capturer une carte une semaine après son tirage', check: (x) => flag(x.late) },
   { id: 'combo', group: 'secret', hidden: true, name: 'Combo !', desc: 'Une capture qui déclenche 3 atouts', check: (x) => atLeast(x.maxFired, 3) },
   { id: 'bighit', group: 'secret', hidden: true, name: 'Coup de maître', desc: 'Une seule capture qui rapporte 300 XP ou plus', check: (x) => flag(x.maxCardXp >= 300) },

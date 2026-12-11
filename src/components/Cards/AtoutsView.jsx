@@ -1,7 +1,35 @@
 import { useState } from 'react';
-import { Lock, LockOpen, Plus, Spade, Wand2, X } from 'lucide-react';
-import { ATOUTS, SLOT_STEPS, atoutById } from '../../data/wikiAtouts';
+import { Layers, Lock, LockOpen, Plus, Spade, Wand2, X } from 'lucide-react';
+import { ATOUTS, EDITIONS, SLOT_STEPS, atoutById, editionOf, nextEdition } from '../../data/wikiAtouts';
 import { RelicShelf } from './RelicsPanel';
+
+// Édition d'un atout : celle en vigueur aujourd'hui (déclenchements des jours d'avant)
+// et, si un palier vient d'être franchi aujourd'hui, celle de demain
+function EditionTag({ atouts, id }) {
+  const now = editionOf(atouts.firesBefore?.[id]);
+  const all = editionOf(atouts.fires?.[id]);
+  if (all.id === 'base') return null;
+  const ed = all.at > now.at ? all : now;
+  return (
+    <span className="atout-edition" style={{ '--ed': ed.color }}>
+      {ed.name}
+      {ed !== now && ' dès demain'}
+    </span>
+  );
+}
+
+// Progression vers l'édition suivante (barre fine, détail au survol)
+function EditionBar({ fires = 0 }) {
+  const next = nextEdition(fires);
+  if (!next) return null;
+  const prev = editionOf(fires);
+  const pct = ((fires - prev.at) / (next.at - prev.at)) * 100;
+  return (
+    <span className="atout-progress" title={`${fires} déclenchement${fires > 1 ? 's' : ''} · ${next.name} à ${next.at}`} aria-hidden="true">
+      <span style={{ width: `${pct}%`, '--ed': next.color }} />
+    </span>
+  );
+}
 
 // atouts : econ.atouts ({ unlocked, slots, today, stats }) ; locked : une capture a
 // déjà eu lieu aujourd'hui, l'équipement est figé jusqu'à demain ; relics : econ.relics
@@ -43,7 +71,9 @@ export default function AtoutsView({ atouts, relics, modifier, locked, onSave })
               <li key={i} className={`atouts-slot${a ? ' filled' : ''}`}>
                 {a ? (
                   <>
-                    <strong>{a.name}</strong>
+                    <strong>
+                      {a.name} <EditionTag atouts={atouts} id={a.id} />
+                    </strong>
                     <span>{a.desc}</span>
                     {!locked && (
                       <button onClick={() => toggle(a.id)} aria-label={`Retirer ${a.name}`}>
@@ -83,6 +113,13 @@ export default function AtoutsView({ atouts, relics, modifier, locked, onSave })
           {atouts.unlocked.length}/{ATOUTS.length} débloqués
         </small>
       </h3>
+      <p className="atouts-editions">
+        <Layers size={13} aria-hidden="true" /> Un atout s’améliore à force de servir :{' '}
+        {EDITIONS.filter((e) => e.boost)
+          .map((e, i) => `${e.name} à ${e.at}${i === 0 ? ' déclenchements' : ''} (${e.boost === 1 ? 'effet doublé' : `+${e.boost * 100} %`})`)
+          .join(', ')}
+        .
+      </p>
       <ul className="atouts-grid">
         {ATOUTS.map((a) => {
           const owned = atouts.unlocked.includes(a.id);
@@ -96,13 +133,16 @@ export default function AtoutsView({ atouts, relics, modifier, locked, onSave })
                 disabled={!owned || locked || full}
                 aria-pressed={on}
               >
-                <span className="atout-name">{a.name}</span>
+                <span className="atout-name">
+                  {a.name} {owned && <EditionTag atouts={atouts} id={a.id} />}
+                </span>
                 <span className="atout-desc">{a.desc}</span>
                 {!owned && (
                   <span className="atout-unlock">
                     <Lock size={11} aria-hidden="true" /> {a.unlock}
                   </span>
                 )}
+                {owned && <EditionBar fires={atouts.fires?.[a.id]} />}
               </button>
             </li>
           );

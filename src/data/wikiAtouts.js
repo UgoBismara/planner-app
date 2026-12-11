@@ -185,6 +185,29 @@ export function loadoutOn(loadouts, date) {
   return best ? loadouts[best].filter((id) => atoutById(id)) : [];
 }
 
+// Éditions, façon Balatro : un atout s'améliore à force de servir. Chaque
+// déclenchement (une capture où son effet joue) compte ; aux paliers, son effet est
+// renforcé (+25 %, +50 %, puis doublé). L'édition d'une capture est celle atteinte
+// avec les déclenchements des jours d'avant ; elle ne joue que sur les captures à
+// partir d'EDITION_START (les anciennes captures ne changent pas de valeur).
+export const EDITION_START = '2026-12-11';
+export const EDITIONS = [
+  { id: 'base', name: 'Normale', at: 0, boost: 0 },
+  { id: 'foil', name: 'Brillante', at: 10, boost: 0.25, color: '#8e9eff' },
+  { id: 'holo', name: 'Holographique', at: 30, boost: 0.5, color: '#ff6ad5' },
+  { id: 'poly', name: 'Polychrome', at: 75, boost: 1, color: '#ff9f0a' },
+];
+export const editionOf = (fires = 0) => [...EDITIONS].reverse().find((e) => fires >= e.at);
+export const nextEdition = (fires = 0) => EDITIONS.find((e) => fires < e.at) ?? null;
+
+// Effet renforcé par une édition : « + » multiplié, « × » sur sa partie au-delà de 1
+export function boostEffect(e, boost = 0) {
+  if (!e || !boost) return e;
+  if (e.add) return { ...e, add: Math.round(e.add * (1 + boost)) };
+  if (e.mult) return { ...e, mult: Math.round((1 + (e.mult - 1) * (1 + boost)) * 100) / 100 };
+  return e;
+}
+
 // Applique une liste d'effets { add } / { mult } : somme puis produit
 export function applyEffects(base, effects) {
   const add = effects.reduce((s, e) => s + (e.add ?? 0), 0);

@@ -14,6 +14,7 @@ import {
   FlaskConical,
   Gem,
   Gift,
+  Grid3x3,
   Library,
   Lock,
   Medal,
@@ -46,6 +47,10 @@ import QuizPanel from './QuizPanel';
 import AventPanel from './AventPanel';
 import PlusMoinsPanel from './PlusMoinsPanel';
 import PotionBelt from './PotionBelt';
+import EventCard from './EventCard';
+import MosaicPanel from './MosaicPanel';
+import { MOSAIC_KEY, MOSAIC_START, mosaicReward, mosaicSize } from '../../data/wikiMosaic';
+import { EVENTS_KEY, EVENT_START, flipWon, optionParts } from '../../data/wikiEvents';
 import { RelicChoice } from './RelicsPanel';
 import { RELICS_KEY, relicById } from '../../data/wikiRelics';
 import { POTIONS_KEY, POTION_START, potionOf } from '../../data/wikiPotions';
@@ -182,6 +187,13 @@ export default function CardsBoard() {
   const [ascRaw] = useLocalStorage(ASC_KEY, {});
   const [ascNow, setAscNow] = useState({});
   const ascension = { ...(ascRaw ?? {}), ...ascNow };
+  // Mosaïques résolues ({ [date]: { s, h } }) et choix des événements ({ [date]: index })
+  const [mosaicRaw] = useLocalStorage(MOSAIC_KEY, {});
+  const [mosaicNow, setMosaicNow] = useState({});
+  const mosaic = { ...(mosaicRaw ?? {}), ...mosaicNow };
+  const [eventsRaw] = useLocalStorage(EVENTS_KEY, {});
+  const [eventsNow, setEventsNow] = useState({});
+  const events = { ...(eventsRaw ?? {}), ...eventsNow };
   const [busy, setBusy] = useState(false); // recherche ou relance en cours
   const [query, setQuery] = useState('');
   const [bonusState, setBonusState] = useState('idle'); // idle | drawing | error
@@ -202,11 +214,11 @@ export default function CardsBoard() {
 
   const fx = effectsOf(research.unlocked);
 
-  const econ = computeEconomy({ cards, caught, opened, fx, today, loadouts, quiz, avent, relics, plusmoins, potions, ascension });
-  // Cartes du jour à tirer : Labo + Potion de pioche
-  const target = CARDS_PER_DAY + fx.extraCards + econ.potions.extraCards;
-  // Relances : recherches du Labo + relique « Dé pipé » + Potion de relance
-  const rerollsMax = fx.rerollsPerDay + econ.relics.rerolls + econ.potions.rerolls;
+  const econ = computeEconomy({ cards, caught, opened, fx, today, loadouts, quiz, avent, relics, plusmoins, potions, ascension, mosaic, events });
+  // Cartes du jour à tirer : Labo + Potion de pioche + événement
+  const target = CARDS_PER_DAY + fx.extraCards + econ.potions.extraCards + econ.events.extraCards;
+  // Relances : recherches du Labo + relique « Dé pipé » + Potion de relance + événement
+  const rerollsMax = fx.rerollsPerDay + econ.relics.rerolls + econ.potions.rerolls + econ.events.rerolls;
   const rerollsLeft = Math.max(0, rerollsMax - (research.rerolls[today] ?? 0));
   const pmSeq = plusMoinsOf(today, cards, caught);
   const pmToday = plusmoins[today] ?? [];
@@ -216,6 +228,7 @@ export default function CardsBoard() {
   const quizToday = quiz[today] ?? [];
   const quizLeft = questions.length ? QUIZ_SIZE - quizToday.filter(Boolean).length : 0;
   const bossNow = econ.boss.current;
+  const mosaicLeft = today >= MOSAIC_START && !econ.mosaic.today ? 1 : 0;
   const xp = econ.xp;
   const level = levelOf(xp);
   const levelStart = xpForLevel(level);
@@ -493,6 +506,46 @@ export default function CardsBoard() {
     writeStoredValue(ASC_KEY, (base) => ({ ...(base ?? {}), [cur.week]: level }));
   };
 
+  // Mosaïque du jour résolue : enregistrée une fois (Firestore relu avant d'écrire)
+  const solveMosaic = (rec) => {
+    if (mosaic[today]) return;
+    setMosaicNow((prev) => ({ ...prev, [today]: rec }));
+    writeStoredValue(MOSAIC_KEY, (base) => {
+      const b = base ?? {};
+      if (b[today]) return null;
+      return { ...b, [today]: rec };
+    });
+    const rew = mosaicReward(mosaicSize(today));
+    const time = rec.s ? ` en ${rec.s >= 60 ? `${Math.floor(rec.s / 60)} min ${String(rec.s % 60).padStart(2, '0')}` : `${rec.s} s`}` : '';
+    showToast({ kind: 'level', text: `Mosaïque résolue${time} ! +${Math.round(rew.xp * fx.xpMult)} XP · +${rew.points} pts` }, 3500);
+  };
+
+  // Événement du jour : un choix, définitif. Un choix qui coûte des points est
+  // refusé s'il n'y en a pas assez
+  const pickEvent = (index) => {
+    const { event, option } = econ.events.today;
+    const opt = event.options[index];
+    if (option || events[today] !== undefined || !opt || (opt.points < 0 && points < -opt.points)) return;
+    setEventsNow((prev) => ({ ...prev, [today]: index }));
+    writeStoredValue(EVENTS_KEY, (base) => {
+      const b = base ?? {};
+      if (b[today] !== undefined) return null;
+      return { ...b, [today]: index };
+    });
+    const text = opt.flip
+      ? flipWon(today)
+        ? `Pile ! +${Math.round(opt.flip.xp * fx.xpMult)} XP`
+        : 'Face… le copiste garde sa mise'
+      : `${opt.label} — ${optionParts(opt, fx.xpMult).join(' · ')}`;
+    showToast({ kind: opt.flip && flipWon(today) ? 'level' : 'quest', text }, 3000);
+  };
+
+  // Mini-boutons de l'onglet Cartes : ouvre « Défis » sur le bon panneau
+  const goTo = (id) => {
+    setView('quests');
+    setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+  };
+
   // Calendrier de l'Avent : ouverture d'une case gagnée
   const openAvent = (c) => {
     setAventNow((prev) => ({ ...prev, [c.date]: today }));
@@ -548,6 +601,7 @@ export default function CardsBoard() {
     const extras = [];
     if (quizToday.some(Boolean)) extras.push(`🧠 ${quizToday.filter((a) => a?.ok).length}/${QUIZ_SIZE}`);
     if (pmToday.length) extras.push(`📈 ${pmRun(pmToday, pmLives).score}/${PM_LENGTH}`);
+    if (econ.mosaic.today) extras.push(`🧩 ${mosaicSize(today)}×${mosaicSize(today)}`);
     extras.push(bossNow.killedOn ? '💀 boss vaincu' : `💀 ${Math.min(99, Math.round((bossNow.dealt / bossNow.hp) * 100))} %`);
     const text = [
       `${GAME_NAME} · ${date}`,
@@ -630,7 +684,7 @@ export default function CardsBoard() {
     setCaught(next);
 
     const r = rarityOf(card);
-    const after = computeEconomy({ cards, caught: next, opened, fx, today, loadouts, quiz, avent, relics, plusmoins, potions, ascension });
+    const after = computeEconomy({ cards, caught: next, opened, fx, today, loadouts, quiz, avent, relics, plusmoins, potions, ascension, mosaic, events });
     const gain = after.xp - xp;
     const newLevel = levelOf(after.xp);
     const dayCards = daily.filter((c) => c.date === card.date);
@@ -793,7 +847,7 @@ export default function CardsBoard() {
 
       <div className="hunt-views" role="tablist">
         {VIEWS.map((v) => {
-          const badge = v.id === 'quests' ? chestsToOpen.length + econ.advent.toOpen + quizLeft + pmLeft + econ.relics.pending.length : 0;
+          const badge = v.id === 'quests' ? chestsToOpen.length + econ.advent.toOpen + quizLeft + pmLeft + mosaicLeft + econ.relics.pending.length : 0;
           return (
             <button
               key={v.id}
@@ -804,7 +858,7 @@ export default function CardsBoard() {
             >
               {v.label}
               {badge > 0 && (
-                <span className="hunt-view-badge" aria-label={`${badge} chose${badge > 1 ? 's' : ''} à faire (coffres, quiz, reliques, Avent)`}>
+                <span className="hunt-view-badge" aria-label={`${badge} chose${badge > 1 ? 's' : ''} à faire (coffres, quiz, mosaïque, reliques, Avent)`}>
                   {badge}
                 </span>
               )}
@@ -819,8 +873,24 @@ export default function CardsBoard() {
         <>
           <RelicChoice relics={econ.relics} onPick={pickRelic} />
           <BossPanel boss={econ.boss} xpMult={fx.xpMult} rewardMult={econ.lab.bossRewardMult} onAscension={pickAscension} />
-          <QuizPanel questions={questions} answers={quizToday} board={econ.quizzes} xpMult={fx.xpMult * econ.lab.quizMult} onAnswer={answerQuiz} />
-          <PlusMoinsPanel seq={pmSeq} answers={pmToday} lives={pmLives} board={econ.plusMoins} xpMult={fx.xpMult} onAnswer={answerPm} />
+          <div id="hunt-quiz" className="hunt-anchor">
+            <QuizPanel questions={questions} answers={quizToday} board={econ.quizzes} xpMult={fx.xpMult * econ.lab.quizMult} onAnswer={answerQuiz} />
+          </div>
+          <div id="hunt-pm" className="hunt-anchor">
+            <PlusMoinsPanel seq={pmSeq} answers={pmToday} lives={pmLives} board={econ.plusMoins} xpMult={fx.xpMult} onAnswer={answerPm} />
+          </div>
+          {today >= MOSAIC_START && (
+            <div id="hunt-mosaic" className="hunt-anchor">
+              <MosaicPanel
+                today={today}
+                record={econ.mosaic.today}
+                board={econ.mosaic}
+                hintsMax={capturesToday}
+                xpMult={fx.xpMult}
+                onSolved={solveMosaic}
+              />
+            </div>
+          )}
           <AventPanel advent={econ.advent} onOpen={openAvent} xpMult={fx.xpMult} />
           <SeasonPanel season={econ.season} defis={econ.defis} />
           <QuestsView quests={econ.quests} chests={econ.chests} progress={econ.chestProgress} fx={fx} today={today} onOpen={openChest} opening={opening} />
@@ -931,19 +1001,27 @@ export default function CardsBoard() {
             </span>
           </button>
         )}
-        <button className={`hunt-mini-quiz${quizLeft === 0 ? ' done' : ''}`} onClick={() => setView('quests')}>
+        <button className={`hunt-mini-quiz${quizLeft === 0 ? ' done' : ''}`} onClick={() => goTo('hunt-quiz')}>
           <Brain size={15} aria-hidden="true" />
           <span className="hunt-mini-label">
             {questions.length === 0 ? 'Quiz bientôt' : quizLeft > 0 ? `Quiz ${QUIZ_SIZE - quizLeft}/${QUIZ_SIZE}` : 'Quiz fait'}
           </span>
         </button>
         {pmSeq.length > 0 && (
-          <button className={`hunt-mini-pm${pmLeft ? '' : ' done'}`} onClick={() => setView('quests')} title="Plus ou moins">
+          <button className={`hunt-mini-pm${pmLeft ? '' : ' done'}`} onClick={() => goTo('hunt-pm')} title="Plus ou moins">
             <ArrowUpDown size={15} aria-hidden="true" />
             <span className="hunt-mini-label">{pmToday.length === 0 ? 'Jouer' : `${pmRun(pmToday, pmLives).score}/${PM_LENGTH}`}</span>
           </button>
         )}
+        {today >= MOSAIC_START && (
+          <button className={`hunt-mini-mosaic${mosaicLeft ? '' : ' done'}`} onClick={() => goTo('hunt-mosaic')} title="Mosaïque du jour">
+            <Grid3x3 size={15} aria-hidden="true" />
+            <span className="hunt-mini-label">{mosaicLeft ? `${mosaicSize(today)}×${mosaicSize(today)}` : 'Faite'}</span>
+          </button>
+        )}
       </div>
+
+      {today >= EVENT_START && <EventCard key={today} today={econ.events.today} points={points} xpMult={fx.xpMult} onPick={pickEvent} />}
 
       <PotionBelt potions={econ.potions} today={today} onDrink={drinkPotion} />
 
@@ -1138,7 +1216,10 @@ export default function CardsBoard() {
                   {(value.fired.length > 0 || (value.boss > 0 && !bossNow.killedOn)) && (
                     <ul className="tcg-fired" aria-label={isCaught ? 'Bonus obtenus' : 'Bonus si capturée aujourd’hui'}>
                       {value.fired.map((f) => (
-                        <li key={f.id} className={f.id === 'modifier' ? 'mod' : f.relic ? 'relic' : f.potion ? 'potion' : ''}>
+                        <li
+                          key={f.id}
+                          className={f.id === 'modifier' ? 'mod' : f.relic ? 'relic' : f.potion ? 'potion' : f.event ? 'event' : f.edition ? `edition ${f.edition}` : ''}
+                        >
                           {fmtEffect(f)} {f.name}
                         </li>
                       ))}
