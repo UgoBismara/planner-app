@@ -83,7 +83,7 @@ Aujourd’hui :
 - Glisser-déposer (poignée ⋮⋮) et places par catégorie (Bien 3, Décalable 2) : tester au doigt sur l’iPhone ; le tri n’existe pas encore dans « Préparer ma journée » ni pour la liste repliée de l’autre domaine
 - Changer une tâche de domaine (taff ↔ perso) ne vérifie pas les places
 - Remplacer les objectifs du jour par la todo (choix d’Ugo) : on peut déjà y ajouter un objectif à la main (section « Objectifs de la Semaine ») et le cocher avec ses liens ; reste à pouvoir relier une tâche à une quête, à afficher les tâches dans la Semaine, puis à migrer les objectifs et retirer l’ancien bloc
-- Objectifs dans la todo : pas encore de « Demain » ni de boss pour eux (passer par la Semaine)
+- Objectifs dans la todo : pas encore de changement de jour, faits ou non (passer par la Semaine)
 - Récap de la semaine des bilans (boss vaincus, taux moyen, tâches reportées en boucle)
 - Étapes sans limite de profondeur, renommage, glisser-déposer entre voisines, récurrentes qui gardent leurs étapes : tester le glisser au doigt sur l’iPhone ; on ne peut pas encore déplacer une étape sous un autre parent
 - Taff d’après la Semaine (événements de type Travail) : un jour férié ou de congé doit être retiré dans la Semaine (supprimer l’occurrence du récurrent), sinon il reste un jour de taff

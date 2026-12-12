@@ -213,6 +213,21 @@ export const moveTask = (tasks, id, date) =>
       : t,
   );
 
+// Ranger une tâche faite à un autre jour (faite hier, cochée aujourd'hui). Ce n'est pas
+// un report, et elle ne prend pas de place : aucun jour ne la refuse. Un boss vaincu
+// garde son titre si le jour d'arrivée n'en a pas, sauf si le bilan du jour de départ
+// l'a déjà compté : la victoire compterait deux fois.
+export const moveDoneTask = (state, id, date) => {
+  const task = state.tasks.find((t) => t.id === id);
+  if (!task?.done || !date || date === task.date) return state;
+  const taken =
+    state.tasks.some((t) => t.date === date && t.boss) ||
+    (state.goalBoss[date] ?? null) !== null ||
+    Boolean(state.reviews[date]?.boss);
+  const boss = Boolean(task.boss) && !taken && !state.reviews[task.date]?.boss;
+  return { ...state, tasks: state.tasks.map((t) => (t.id === id ? { ...t, date, boss, rank: null } : t)) };
+};
+
 export const pruneTasks = (tasks, todayKey) => {
   const limit = addDays(todayKey, -KEEP_DONE_DAYS);
   return tasks.filter(

@@ -42,6 +42,7 @@ import {
   overdueTasks,
   setBoss,
   moveTask,
+  moveDoneTask,
   pruneTasks,
   parseQuickAdd,
   makeTask,
@@ -338,6 +339,7 @@ export default function TodayBoard() {
     if (!p) return;
     setTasks((list) => moveTask(list, id, date).map((t) => (t.id === id ? { ...t, priority: p } : t)));
   };
+  const moveDone = (id, date) => update((s) => moveDoneTask(s, id, date));
   // Un seul boss par jour, tâche ou objectif de la Semaine
   const toggleBoss = (id) => {
     if (String(id).startsWith(GOAL_PREFIX)) {
@@ -518,6 +520,7 @@ export default function TodayBoard() {
     onToggle: toggleDone,
     onBoss: toggleBoss,
     onMove: move,
+    onMoveDone: moveDone,
     onPatch: patchTask,
     onRemove: removeTask,
     onUnpick: (task) => setPicked(task.goalId, false, task.date ?? todayKey),
@@ -756,7 +759,7 @@ export default function TodayBoard() {
           </ul>
         </Fold>
       )}
-      {!isTomorrow && <PastDays tasks={tasks} reviews={reviews} todayKey={todayKey} />}
+      {!isTomorrow && <PastDays tasks={tasks} reviews={reviews} todayKey={todayKey} onMoveDone={moveDone} />}
       </div>
 
       <section className="td-review-cta">
@@ -1109,12 +1112,20 @@ function BossPicker({ candidates, onPick, label }) {
 }
 
 // ── Jours précédents ─────────────────────────────────────────────
-// Replié par défaut : un jour à la fois, du plus récent au plus ancien
-function PastDays({ tasks, reviews, todayKey }) {
+// Replié par défaut : un jour à la fois, du plus récent au plus ancien. Toucher une
+// tâche faite permet de la ranger à un autre jour.
+function PastDays({ tasks, reviews, todayKey, onMoveDone }) {
   const days = useMemo(() => pastDays(tasks, reviews, todayKey), [tasks, reviews, todayKey]);
-  const [index, setIndex] = useState(0);
+  // On retient le jour, pas sa position : déplacer une tâche peut ajouter ou vider un jour
+  const [dayKey, setDayKey] = useState(null);
+  const [openId, setOpenId] = useState(null);
   if (!days.length) return null;
-  const i = Math.min(index, days.length - 1);
+  const found = dayKey ? days.findIndex((d) => d <= dayKey) : 0;
+  const i = found < 0 ? days.length - 1 : found;
+  const showDay = (index) => {
+    setDayKey(days[index]);
+    setOpenId(null);
+  };
   const day = dayHistory(tasks, reviews, days[i]);
   const note = day.review?.note;
   return (
@@ -1123,13 +1134,13 @@ function PastDays({ tasks, reviews, todayKey }) {
         <button
           className="td-icon-btn"
           disabled={i >= days.length - 1}
-          onClick={() => setIndex(i + 1)}
+          onClick={() => showDay(i + 1)}
           aria-label="Jour d’avant"
         >
           <ChevronLeft size={16} />
         </button>
         <span className="td-past-date">{longDate(day.key)}</span>
-        <button className="td-icon-btn" disabled={i === 0} onClick={() => setIndex(i - 1)} aria-label="Jour d’après">
+        <button className="td-icon-btn" disabled={i === 0} onClick={() => showDay(i - 1)} aria-label="Jour d’après">
           <ChevronRight size={16} />
         </button>
       </div>
@@ -1139,13 +1150,38 @@ function PastDays({ tasks, reviews, todayKey }) {
             {day.done}/{day.tasks.length} faite{day.done > 1 ? 's' : ''}
           </p>
           {day.tasks.map((t) => (
-            <div key={t.id} className={`td-mini-row td-past-row${t.done ? ' done' : ''}`}>
-              <span className="td-past-mark" role="img" aria-label={t.done ? 'faite' : 'pas faite'}>
-                {t.done && <Check size={11} strokeWidth={3} />}
-              </span>
-              <span className={`td-area-dot ${areaOf(t)}`} />
-              <span className="td-mini-text">{t.text}</span>
-              {t.boss && <Swords size={13} className="td-past-boss" aria-label="boss" />}
+            <div key={t.id} className="td-past-item">
+              <div className={`td-mini-row td-past-row${t.done ? ' done' : ''}`}>
+                <span className="td-past-mark" role="img" aria-label={t.done ? 'faite' : 'pas faite'}>
+                  {t.done && <Check size={11} strokeWidth={3} />}
+                </span>
+                <span className={`td-area-dot ${areaOf(t)}`} />
+                {t.done ? (
+                  <button
+                    className="td-mini-text td-past-text"
+                    aria-expanded={openId === t.id}
+                    onClick={() => setOpenId(openId === t.id ? null : t.id)}
+                  >
+                    {t.text}
+                  </button>
+                ) : (
+                  <span className="td-mini-text">{t.text}</span>
+                )}
+                {t.boss && <Swords size={13} className="td-past-boss" aria-label="boss" />}
+              </div>
+              {openId === t.id && t.done && (
+                <div className="td-edit-row td-past-move">
+                  <DoneDayButtons
+                    task={t}
+                    todayKey={todayKey}
+                    onMove={(date) => {
+                      // On reste sur le jour affiché
+                      showDay(i);
+                      onMoveDone(t.id, date);
+                    }}
+                  />
+                </div>
+              )}
             </div>
           ))}
         </>
@@ -1156,6 +1192,45 @@ function PastDays({ tasks, reviews, todayKey }) {
       )}
       {note && <p className="td-past-note">« {note} »</p>}
     </Fold>
+  );
+}
+
+// ── Changer le jour d'une tâche faite ────────────────────────────
+// Les jours proches en un geste, les autres dans une liste
+const DONE_MOVE_DAYS = 30;
+function DoneDayButtons({ task, todayKey, onMove }) {
+  const near = [
+    { key: addDays(todayKey, -1), label: 'Hier' },
+    { key: todayKey, label: 'Aujourd’hui' },
+    // Demain seulement depuis aujourd'hui : une tâche d'un jour passé n'a rien à y faire
+    ...(task.date === todayKey ? [{ key: addDays(todayKey, 1), label: 'Demain' }] : []),
+  ].filter((d) => d.key !== task.date);
+  const others = Array.from({ length: DONE_MOVE_DAYS - 1 }, (_, i) => addDays(todayKey, -(i + 2))).filter(
+    (key) => key !== task.date,
+  );
+  return (
+    <>
+      {near.map((d) => (
+        <button key={d.key} className="td-small-btn" onClick={() => onMove(d.key)}>
+          {d.label}
+        </button>
+      ))}
+      <select
+        className="td-small-btn td-day-select"
+        value=""
+        onChange={(e) => e.target.value && onMove(e.target.value)}
+        aria-label="Déplacer à un autre jour"
+      >
+        <option value="" disabled>
+          Autre jour…
+        </option>
+        {others.map((key) => (
+          <option key={key} value={key}>
+            {longDate(key)}
+          </option>
+        ))}
+      </select>
+    </>
   );
 }
 
@@ -1472,6 +1547,7 @@ function TaskRow({
   onToggle,
   onBoss,
   onMove,
+  onMoveDone,
   onPatch,
   onRemove,
   onUnpick,
@@ -1709,12 +1785,15 @@ function TaskRow({
                 <Swords size={13} /> {task.boss ? 'Plus boss' : 'Boss du jour'}
               </button>
             )}
-            {task.date !== todayKey && (
+            {task.done && (
+              <DoneDayButtons task={task} todayKey={todayKey} onMove={(date) => onMoveDone(task.id, date)} />
+            )}
+            {!task.done && task.date !== todayKey && (
               <button className="td-small-btn" disabled={!canMove(task, todayKey)} onClick={() => onMove(task.id, todayKey)}>
                 {canMove(task, todayKey) ? 'Aujourd’hui' : 'Aujourd’hui · plein'}
               </button>
             )}
-            {task.date !== tomorrowKey && (
+            {!task.done && task.date !== tomorrowKey && (
               <button
                 className="td-small-btn"
                 disabled={!canMove(task, tomorrowKey)}
@@ -1723,7 +1802,7 @@ function TaskRow({
                 {canMove(task, tomorrowKey) ? 'Demain' : 'Demain · plein'}
               </button>
             )}
-            {task.date && (
+            {!task.done && task.date && (
               <button className="td-small-btn" onClick={() => onMove(task.id, null)}>
                 <Inbox size={13} /> Plus tard
               </button>

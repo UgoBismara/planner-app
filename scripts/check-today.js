@@ -6,6 +6,7 @@ import {
   autoArea,
   setBoss,
   moveTask,
+  moveDoneTask,
   makeTask,
   addDays,
   weekPlannerDayKey,
@@ -295,6 +296,34 @@ eq(
 const ranked = moveTask([slot('r', 'should', { rank: 0 })], 'r', addDays(slotDay, 1));
 eq('changer de jour remet le rang', ranked[0].rank, null);
 eq('même jour garde le rang', moveTask([slot('r', 'should', { rank: 2 })], 'r', slotDay)[0].rank, 2);
+
+// ── Déplacer une tâche faite ──
+const doneState = (extra = {}) =>
+  normalizeState({
+    tasks: [
+      { id: 'd1', date: '2026-12-13', done: true, boss: true, priority: 'must', postponed: 1, rank: 0 },
+      { id: 'd2', date: '2026-12-13', done: false, priority: 'should' },
+      { id: 'd3', date: '2026-12-11', done: true, boss: true },
+      ...[1, 2, 3].map((n) => ({ id: `f${n}`, date: '2026-12-12', done: false, priority: 'must' })),
+    ],
+    ...extra,
+  });
+const movedDone = (s, id, date) => moveDoneTask(s, id, date).tasks.find((t) => t.id === id);
+const toYesterday = movedDone(doneState(), 'd1', '2026-12-12');
+eq('faite déplacée : date, toujours faite, pas un report, rang remis', [toYesterday.date, toYesterday.done, toYesterday.postponed, toYesterday.rank], ['2026-12-12', true, 1, null]);
+eq('boss vaincu : garde son titre si le jour est libre', toYesterday.boss, true);
+eq('boss vaincu : pas deux boss le même jour', movedDone(doneState(), 'd1', '2026-12-11').boss, false);
+eq('boss vaincu : jour d’arrivée avec un objectif boss', movedDone(doneState({ goalBoss: { '2026-12-12': 7 } }), 'd1', '2026-12-12').boss, false);
+eq(
+  'boss vaincu : déjà compté au bilan, pas compté deux fois',
+  movedDone(doneState({ reviews: { '2026-12-13': { boss: { text: 'x', done: true } } } }), 'd1', '2026-12-12').boss,
+  false,
+);
+eq('pas faite, sans date ou même jour : rien ne bouge', [
+  movedDone(doneState(), 'd2', '2026-12-12').date,
+  movedDone(doneState(), 'd1', null).date,
+  movedDone(doneState(), 'd1', '2026-12-13').rank,
+], ['2026-12-13', '2026-12-13', 0]);
 
 // ── Raccourcis de récurrence ──
 eq('chaque jour', repeatDays('daily', '2026-12-03'), [0, 1, 2, 3, 4, 5, 6]);

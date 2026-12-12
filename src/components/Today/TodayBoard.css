@@ -2342,6 +2342,32 @@
   border-color: var(--success);
 }
 
+.td-past-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+/* Tâche faite d'un jour passé : on la touche pour changer son jour */
+.td-past-text {
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.td-past-move {
+  padding-left: calc(16px + 0.45rem);
+}
+
+.td-day-select {
+  font-family: inherit;
+  /* Fermée, elle ne montre que « Autre jour… » : pas la largeur de la plus longue date */
+  width: 8.2rem;
+}
+
 .td-past-boss {
   flex-shrink: 0;
   color: var(--td-boss);
