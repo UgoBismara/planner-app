@@ -25,7 +25,7 @@ self.addEventListener('notificationclick', (event) => {
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
       const open = list.find((c) => 'focus' in c);
       if (open) {
-        // L'appli déjà ouverte passe sur l'onglet visé (ex. /?tab=pacte)
+        // L'appli déjà ouverte passe sur l'onglet visé (ex. /?tab=swim)
         open.postMessage({ type: 'open-url', url });
         return open.focus();
       }

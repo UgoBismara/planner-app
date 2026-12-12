@@ -47,7 +47,9 @@ Quêtes :
 - Événement coché ✓ et ronds du bandeau hebdo s’additionnent : relier les ronds aux événements pour éviter le double comptage
 - Prolonger le plan Triathlon & Maths au-delà du 22 nov. : vélo, course, maths (la natation est faite, onglet Natation)
 
-Wikichasse :
+Wikichasse (en pause : retirée des menus le 12 déc., Ugo arrête de jouer ; code et données gardés) :
+- Dans quelques mois, si elle ne sert toujours pas : supprimer components/Cards, data/wiki*, les scripts wikimasters-* et les données wikimasters-* / wikichasse-*
+- Supprimer la session WikiMasters de l’ordinateur (.env.local, .wikimasters-session.json), plus utile sans le jeu
 - Multijoueur : page Wikichasse séparée du planner (pseudo par joueur), données par joueur, règles Firestore fermées (aujourd'hui tout le planner est lisible sans compte)
 - Multijoueur : carte commune partagée entre joueurs + classement de la saison entre amis (les règles sont déjà des fonctions pures, prêtes)
 - Échanges / dons de cartes entre amis
@@ -92,11 +94,10 @@ Aujourd’hui :
   3. Ensuite vérifier : rappel du matin, du soir et 15 min avant un événement
 - Rappels d’événements : ceux entre minuit et 2 h sont ignorés (comme la lecture du planning), et pas de réglage par événement
 
-Pacte :
+Pacte (en pause : retiré des menus le 12 déc., trop à remplir chaque soir ; code et données gardés, rappel de 21 h retiré de api/notify.js) :
+- Dans quelques mois, s’il ne sert toujours pas : supprimer components/Pacte, data/pacte.js, check:pacte et planner_pacte
 - Tester sur l’iPhone : signature au doigt, rituel du soir, mode soirée
-- Notification du Pacte (« Scelle ta journée » à 21 h) : vérifier après le déploiement, une fois le téléphone abonné depuis les réglages d’Aujourd’hui
 - Dans Modifier, retirer le plan « J’ai envie d’un verre en rentrant → … surfe la vague » s’il est encore dans le pacte signé (plus de vague ni d’alerte soirée pour l’alcool)
-- Natation sortie de la barre du bas sur téléphone pour laisser la place au Pacte : à revoir si ça gêne
 - Sport coché tout seul seulement pour aujourd’hui et hier (au-delà, corriger depuis la tapisserie)
 - Relier un pilier à une quête (ex. Bouger compte la quête du jour) et montrer le sceau du jour dans Aujourd’hui
 - Bilan du dimanche du Pacte : journées d’or de la semaine, jours sans rater deux fois, pilier-clé

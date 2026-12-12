@@ -14,20 +14,17 @@ import './App.css';
 // Chargé à la première ouverture : KaTeX, Markdown et le contenu ne pèsent pas sur le planner
 const MathsBoard = lazy(() => import('./components/Maths/MathsBoard'));
 const SwimBoard = lazy(() => import('./components/Swim/SwimBoard'));
-const CardsBoard = lazy(() => import('./components/Cards/CardsBoard'));
-const PacteBoard = lazy(() => import('./components/Pacte/PacteBoard'));
 
 // bar : visible dans la barre du haut sur ordinateur ; primary : dans la barre du bas sur
 // téléphone (4 places). Tous les autres onglets passent dans le menu « Plus ».
-// Natation est passée dans « Plus » sur téléphone pour laisser sa place au Pacte, utilisé
-// chaque jour (sa séance reste visible depuis le pilier « Bouger »).
+// Pacte et Wikichasse ont été retirés des menus le 2026-12-12 (Ugo n'y va plus). Leur code
+// (components/Pacte, components/Cards) et leurs données Firestore sont gardés : pour les
+// remettre, rajouter l'onglet ici et son affichage plus bas.
 const TABS = [
   { id: 'today', label: 'Aujourd’hui', bar: true, primary: true },
-  { id: 'pacte', label: 'Pacte', bar: true, primary: true },
   { id: 'week', label: 'Semaine', bar: true, primary: true },
-  { id: 'cards', label: 'Wikichasse', bar: true, primary: true },
-  // Rangés dans « Plus » partout (tri du 2026-12-03)
-  { id: 'swim', label: 'Natation' },
+  // Rangés dans « Plus » sur ordinateur (tri du 2026-12-03)
+  { id: 'swim', label: 'Natation', primary: true },
   { id: 'maths', label: 'Maths' },
   { id: 'ideas', label: 'Idées' },
   { id: 'quests', label: 'Quêtes' },
@@ -37,7 +34,7 @@ const TABS = [
   { id: 'vinted', label: 'Vinted' },
 ];
 
-// Onglet demandé par l'adresse (?tab=pacte), par exemple en touchant une notification
+// Onglet demandé par l'adresse (?tab=swim), par exemple en touchant une notification
 const tabFromUrl = (url) => {
   try {
     const id = new URL(url, window.location.origin).searchParams.get('tab');
@@ -160,16 +157,6 @@ export default function App() {
         {activeTab === 'swim' && (
           <Suspense fallback={<p className="tab-loading">Chargement…</p>}>
             <SwimBoard />
-          </Suspense>
-        )}
-        {activeTab === 'cards' && (
-          <Suspense fallback={<p className="tab-loading">Chargement…</p>}>
-            <CardsBoard />
-          </Suspense>
-        )}
-        {activeTab === 'pacte' && (
-          <Suspense fallback={<p className="tab-loading">Chargement…</p>}>
-            <PacteBoard />
           </Suspense>
         )}
       </main>
