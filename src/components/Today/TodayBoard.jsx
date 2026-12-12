@@ -60,6 +60,12 @@ import {
   completeLinks,
   linkChanges,
   isStale,
+  staleQuestion,
+  priorityLabel,
+  cleanWhy,
+  whyLabel,
+  setTaskWhy,
+  ideaText,
   stepsOf,
   addStep,
   removeStep,
@@ -330,6 +336,11 @@ export default function TodayBoard() {
     }
     setTasks((list) => list.map((t) => (t.id === id ? { ...t, ...patch } : t)));
   };
+  // « Pour… » : ce que la tâche apporte (une récurrente le garde pour ses prochaines fois)
+  const setWhy = (id, text) =>
+    String(id).startsWith(GOAL_PREFIX)
+      ? patchTask(id, { why: cleanWhy(text) || null })
+      : update((s) => setTaskWhy(s, id, text));
   // Déplacer vers un jour : la tâche prend la première catégorie qui a de la place
   const move = (id, date) => {
     const task = tasks.find((t) => t.id === id);
@@ -430,7 +441,7 @@ export default function TodayBoard() {
   const taskToIdea = (id) => {
     const t = tasks.find((x) => x.id === id);
     if (!t) return;
-    setIdeas((prev) => [makeIdea(t.text, 'goal'), ...prev]);
+    setIdeas((prev) => [makeIdea(ideaText(t), 'goal'), ...prev]);
     removeTask(id);
   };
 
@@ -451,7 +462,14 @@ export default function TodayBoard() {
         };
       }
       if (!days.length) return s;
-      const rec = makeRecurring({ text: task.text, area: task.area, priority: task.priority, days, steps: task.steps });
+      const rec = makeRecurring({
+        text: task.text,
+        area: task.area,
+        priority: task.priority,
+        days,
+        steps: task.steps,
+        why: task.why,
+      });
       const gen = task.date ? { [task.date]: [...(s.recurringGen[task.date] ?? []), rec.id] } : {};
       return {
         ...s,
@@ -476,7 +494,7 @@ export default function TodayBoard() {
       if (task.boss && task.date) next = setBoss(next.map((t) => (t.id === task.id ? { ...t, boss: false } : t)), task.id);
       const days = repeat ? repeatDays(repeat, date) : [];
       if (!days.length) return { ...s, tasks: next };
-      const rec = makeRecurring({ text: task.text, area: task.area, priority: task.priority, days });
+      const rec = makeRecurring({ text: task.text, area: task.area, priority: task.priority, days, why: task.why });
       return {
         ...s,
         recurring: [...s.recurring, rec],
@@ -493,7 +511,7 @@ export default function TodayBoard() {
     update((s) => ensureRecurring(s, key, { workDay: key === todayKey || key === tomorrowKey ? Boolean(workOn(key)) : true }));
     setPrepareKey(key);
   };
-  // Choisir une tâche en préparant sa journée, c'est répondre à « encore utile ? » :
+  // Choisir une tâche en préparant sa journée, c'est dire qu'elle compte encore :
   // son compteur de reports repart de zéro
   const planTask = (id, key, priority) =>
     setTasks((list) => moveTask(list, id, key).map((t) => (t.id === id ? { ...t, priority, postponed: 0 } : t)));
@@ -522,6 +540,7 @@ export default function TodayBoard() {
     onMove: move,
     onMoveDone: moveDone,
     onPatch: patchTask,
+    onWhy: setWhy,
     onRemove: removeTask,
     onUnpick: (task) => setPicked(task.goalId, false, task.date ?? todayKey),
     onToggleStep,
@@ -659,6 +678,7 @@ export default function TodayBoard() {
         rowProps={rowProps}
         onReorder={reorder}
         hasPlace={(p, exceptId) => roomOn(focusKey, view, p, exceptId)}
+        isTomorrow={isTomorrow}
       />
 
       {!boss && viewOpen.length > 0 && (
@@ -850,7 +870,7 @@ export default function TodayBoard() {
                 else if (choice === 'drop') list = list.filter((t) => t.id !== id);
                 else if (choice === 'idea') {
                   const t = list.find((x) => x.id === id);
-                  if (t) setIdeas((prev) => [makeIdea(t.text, 'goal'), ...prev]);
+                  if (t) setIdeas((prev) => [makeIdea(ideaText(t), 'goal'), ...prev]);
                   list = list.filter((x) => x.id !== id);
                 }
               });
@@ -909,8 +929,8 @@ function ProgressRing({ done, total }) {
 // ── Catégories et tri en glissant ────────────────────────────────
 // Chaque catégorie montre ses places (points pleins = prises). On attrape une tâche par
 // sa poignée pour la remonter, la descendre ou la changer de catégorie ; une catégorie
-// pleine refuse la tâche. Le boss reste en tête de « absolument ».
-function PriorityGroups({ tasks, settings, rowProps, onReorder, hasPlace }) {
+// pleine refuse la tâche. Le boss reste en tête de « Ça compte ».
+function PriorityGroups({ tasks, settings, rowProps, onReorder, hasPlace, isTomorrow }) {
   const [drag, setDrag] = useState(null);
   const dragRef = useRef(null);
   const rootRef = useRef(null);
@@ -1031,7 +1051,7 @@ function PriorityGroups({ tasks, settings, rowProps, onReorder, hasPlace }) {
               <span className="td-group-icon">
                 <Icon size={13} />
               </span>
-              {p.label}
+              {priorityLabel(p, isTomorrow)}
               <span
                 className="td-slots"
                 role="img"
@@ -1043,7 +1063,7 @@ function PriorityGroups({ tasks, settings, rowProps, onReorder, hasPlace }) {
               </span>
             </h3>
             {p.id === 'must' && used > MAX_MUST && (
-              <p className="td-group-warn">Plus de {MAX_MUST} : tout est vraiment absolu ?</p>
+              <p className="td-group-warn">Plus de {MAX_MUST} : lesquelles comptent le plus ?</p>
             )}
             {isFull && <p className="td-group-warn">Catégorie pleine</p>}
             <ul className="td-list">
@@ -1264,6 +1284,7 @@ function QuickAdd({
   const [when, setWhen] = useState('today');
   const [priority, setPriority] = useState(DEFAULT_PRIORITY);
   const [repeat, setRepeat] = useState('once');
+  const [why, setWhy] = useState('');
 
   const parsed = parseQuickAdd(text);
   const target = fixedKey ? 'fixed' : parsed.when ?? when;
@@ -1285,9 +1306,11 @@ function QuickAdd({
       boss: parsed.boss && !!date,
       priority,
       repeat: repeat === 'once' ? null : repeat,
+      why,
       ...extra,
     });
     setText('');
+    setWhy('');
     setRepeat('once');
   };
   const submit = (e) => {
@@ -1310,6 +1333,16 @@ function QuickAdd({
         </button>
       </div>
       {/* Les options n'apparaissent qu'en tapant, pour garder l'écran calme */}
+      {text.trim() && (
+        <input
+          className="td-why-input"
+          value={why}
+          onChange={(e) => setWhy(e.target.value)}
+          placeholder="Pour… (facultatif)"
+          aria-label="Ce que ça m’apporte (facultatif)"
+          autoCapitalize="none"
+        />
+      )}
       {text.trim() && (
       <div className="td-add-options">
         <Segmented
@@ -1549,6 +1582,7 @@ function TaskRow({
   onMove,
   onMoveDone,
   onPatch,
+  onWhy,
   onRemove,
   onUnpick,
   onToggleStep,
@@ -1597,14 +1631,17 @@ function TaskRow({
         )}
         {inbox && <span className={`td-area-dot ${areaOf(task)}`} title={areaOf(task) === 'taff' ? 'Taff' : 'Perso'} />}
         <button className="td-task-text" onClick={() => setOpenTask(open ? null : task.id)}>
-          {task.isGoal && <Pin size={12} className="td-goal-pin" aria-label="Objectif de la Semaine" />}
-          {task.text}
-          {rec && <Repeat size={12} className="td-rec-icon" aria-label="Revient chaque semaine" />}
-          {steps.length > 0 && (
-            <span className={`td-steps-count${progress.done === progress.total ? ' full' : ''}`}>
-              {progress.done}/{progress.total}
-            </span>
-          )}
+          <span className="td-task-line">
+            {task.isGoal && <Pin size={12} className="td-goal-pin" aria-label="Objectif de la Semaine" />}
+            {task.text}
+            {rec && <Repeat size={12} className="td-rec-icon" aria-label="Revient chaque semaine" />}
+            {steps.length > 0 && (
+              <span className={`td-steps-count${progress.done === progress.total ? ' full' : ''}`}>
+                {progress.done}/{progress.total}
+              </span>
+            )}
+          </span>
+          {task.why && <span className="td-why">{whyLabel(task.why)}</span>}
         </button>
         {inbox && !task.isGoal && (() => {
           // Sans date : vers le jour affiché ; déjà sur demain : vers aujourd'hui
@@ -1641,7 +1678,7 @@ function TaskRow({
 
       {isStale(task) && !inbox && (
         <div className="td-stale">
-          <span>Reportée {task.postponed} fois. Encore utile ?</span>
+          <span>{staleQuestion(task)}</span>
           <div className="td-stale-actions">
             <button className="td-small-btn" onClick={() => onKeep(task.id)}>
               Je la garde
@@ -1663,6 +1700,16 @@ function TaskRow({
             defaultValue={task.text}
             onBlur={(e) => e.target.value.trim() && onPatch(task.id, { text: e.target.value.trim() })}
             aria-label="Texte de la tâche"
+          />
+          <input
+            key={task.why ?? ''}
+            className="td-why-input"
+            defaultValue={task.why ? whyLabel(task.why) : ''}
+            onBlur={(e) => cleanWhy(e.target.value) !== (task.why ?? '') && onWhy(task.id, e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            placeholder="Pour… (facultatif)"
+            aria-label="Ce que ça m’apporte (facultatif)"
+            autoCapitalize="none"
           />
           <div className="td-edit-row">
             <Segmented
@@ -1825,7 +1872,7 @@ function TaskRow({
 // places, choisir le boss, puis voir la journée d'un coup d'œil. Tout s'applique tout
 // de suite : fermer en cours de route ne perd rien.
 const PREP_QUESTIONS = {
-  must: 'Ce qui doit être fait aujourd’hui, quoi qu’il arrive.',
+  must: 'Ce qui compte vraiment pour toi dans cette journée.',
   should: 'Ce que tu aimerais faire si la journée le permet.',
   could: 'Le bonus : sans regret si ça saute.',
 };
@@ -1893,6 +1940,7 @@ function PreparePanel({
           {['must', 'should', 'could'].includes(current) && (
             <SlotStep
               priority={current}
+              isTomorrow={!isToday}
               planned={planned}
               goals={goals}
               inbox={inbox}
@@ -1906,7 +1954,7 @@ function PreparePanel({
             />
           )}
           {current === 'boss' && <BossStep planned={planned} onBoss={onBoss} dayLabel={dayLabel} />}
-          {current === 'go' && <RecapStep planned={planned} dayLabel={dayLabel} />}
+          {current === 'go' && <RecapStep planned={planned} dayLabel={dayLabel} isTomorrow={!isToday} />}
         </div>
 
         <div className="pf-foot">
@@ -1954,7 +2002,8 @@ function TriStep({ ids, overdue, dayLabel, roomFor, onPlan, onLater, onIdea, onR
       <div className="pf-card" key={t.id}>
         <span className={`pf-card-area ${areaOf(t)}`}>{areaOf(t) === 'taff' ? 'Taff' : 'Perso'}</span>
         <p className="pf-card-text">{t.text}</p>
-        {isStale(t) && <p className="pf-card-stale">Reportée {t.postponed} fois. Encore utile ?</p>}
+        {t.why && <p className="td-why">{whyLabel(t.why)}</p>}
+        {isStale(t) && <p className="pf-card-stale">{staleQuestion(t)}</p>}
         <div className="pf-card-actions">
           <button className="pf-choice main" disabled={!fit} onClick={() => onPlan(t.id, fit)}>
             <ArrowRight size={15} /> {fit ? `Je la fais ${dayLabel}` : 'Journée pleine'}
@@ -1975,8 +2024,21 @@ function TriStep({ ids, overdue, dayLabel, roomFor, onPlan, onLater, onIdea, onR
 }
 
 // Étapes 2 à 4 : remplir une catégorie dans la limite de ses places
-function SlotStep({ priority, planned, goals, inbox, defaultArea, settings, roomFor, onPlan, onUnplan, onPickGoal, onAdd }) {
-  const p = PRIORITIES.find((x) => x.id === priority);
+function SlotStep({
+  priority,
+  isTomorrow,
+  planned,
+  goals,
+  inbox,
+  defaultArea,
+  settings,
+  roomFor,
+  onPlan,
+  onUnplan,
+  onPickGoal,
+  onAdd,
+}) {
+  const label = priorityLabel(PRIORITIES.find((x) => x.id === priority), isTomorrow);
   const Icon = GROUP_ICONS[priority];
   const max = limitOf(settings, priority);
   const placed = planned.filter((t) => groupOf(t) === priority);
@@ -2003,7 +2065,7 @@ function SlotStep({ priority, planned, goals, inbox, defaultArea, settings, room
         <span className="td-group-icon">
           <Icon size={15} />
         </span>
-        {p.label}
+        {label}
       </h3>
       <p className="pf-sub">{PREP_QUESTIONS[priority]}</p>
 
@@ -2024,7 +2086,7 @@ function SlotStep({ priority, planned, goals, inbox, defaultArea, settings, room
         })}
       </div>
       {!max && AREAS.some((a) => count(a.id) > MAX_MUST) && (
-        <p className="td-group-warn">Plus de {MAX_MUST} absolument : tout est vraiment absolu ?</p>
+        <p className="td-group-warn">Plus de {MAX_MUST} : lesquelles comptent le plus ?</p>
       )}
 
       <ul className="pf-placed">
@@ -2052,7 +2114,7 @@ function SlotStep({ priority, planned, goals, inbox, defaultArea, settings, room
           onChange={(e) => setText(e.target.value)}
           placeholder={canAdd ? 'Ajouter ici…' : 'Plus de place côté ' + (area === 'taff' ? 'taff' : 'perso')}
           disabled={!canAdd}
-          aria-label={`Ajouter dans ${p.label}`}
+          aria-label={`Ajouter dans ${label}`}
         />
         <Segmented value={area} onChange={setArea} options={AREAS.map((a) => ({ value: a.id, label: a.label }))} />
       </form>
@@ -2120,7 +2182,7 @@ function BossStep({ planned, onBoss, dayLabel }) {
 }
 
 // Étape 6 : la journée d'un coup d'œil
-function RecapStep({ planned, dayLabel }) {
+function RecapStep({ planned, dayLabel, isTomorrow }) {
   const boss = planned.find((t) => t.boss);
   const total = planned.length;
   const must = planned.filter((t) => groupOf(t) === 'must').length;
@@ -2130,7 +2192,9 @@ function RecapStep({ planned, dayLabel }) {
       <p className="pf-sub">
         {total === 0
           ? `Rien de prévu ${dayLabel}. Une journée libre, c’est permis aussi.`
-          : `${total} tâche${total > 1 ? 's' : ''}, dont ${must} absolument. ${
+          : `${total} tâche${total > 1 ? 's' : ''}${
+              must ? `, dont ${must} qui compte${must > 1 ? 'nt' : ''} vraiment` : ''
+            }. ${
               total <= 8 ? 'Une journée faisable.' : 'C’est beaucoup : tout ne se fera peut-être pas, et c’est normal.'
             }`}
       </p>
@@ -2144,7 +2208,7 @@ function RecapStep({ planned, dayLabel }) {
         if (!list.length) return null;
         return (
           <div key={p.id} className={`pf-recap-group ${p.id}`}>
-            <h4>{p.label}</h4>
+            <h4>{priorityLabel(p, isTomorrow)}</h4>
             {list.map((t) => (
               <p key={t.id}>
                 <span className={`td-area-dot ${areaOf(t)}`} /> {t.text}

@@ -39,6 +39,13 @@ import {
   limitOf,
   repeatDays,
   repeatLabel,
+  PRIORITIES,
+  priorityLabel,
+  cleanWhy,
+  whyLabel,
+  setTaskWhy,
+  staleQuestion,
+  ideaText,
 } from '../src/data/today.js';
 import { parisNow, dueNotifications, recordSent } from '../src/data/pushPlan.js';
 import { parisClock, plannerWeekKey, eventsOn, dueEventReminders, dayActivities } from '../src/data/eventReminders.js';
@@ -104,7 +111,7 @@ eq('faite : elle reste', ensureRecurring(doneT, '2026-12-06', { workDay: false }
 
 // ── Catégories ──
 eq('catégorie par défaut', priorityOf({}), 'should');
-eq('boss = absolument', makeTask({ text: 'x', boss: true, priority: 'could' }).priority, 'must');
+eq('boss = ça compte', makeTask({ text: 'x', boss: true, priority: 'could' }).priority, 'must');
 
 // ── Boss unique et déplacements ──
 const day = '2026-12-02';
@@ -280,12 +287,12 @@ eq('places prises (ni faites ni taff)', usedSlots(full, 'perso', 'should'), 3);
 eq('bien plein', hasRoom(full, {}, 'perso', 'should'), false);
 eq('bien libre côté taff', hasRoom(full, {}, 'taff', 'should'), true);
 eq('la tâche déplacée ne compte pas', hasRoom(full, {}, 'perso', 'should', 's1'), true);
-eq('absolument jamais plein', hasRoom(full, {}, 'perso', 'must'), true);
+eq('ça compte jamais plein', hasRoom(full, {}, 'perso', 'must'), true);
 eq('réglage des places', hasRoom(full, { limitShould: 4 }, 'perso', 'should'), true);
 eq('descend dans décalable', fitPriority(full, {}, 'perso', 'should'), 'could');
 eq('tout plein', fitPriority([...full, slot('c2', 'could')], {}, 'perso', 'should'), null);
 eq('ne remonte pas', fitPriority([...full, slot('c2', 'could')], {}, 'perso', 'could'), null);
-eq('boss compte en absolument', usedSlots([slot('b', 'could', { boss: true })], 'perso', 'could'), 0);
+eq('boss rangé dans ça compte', usedSlots([slot('b', 'could', { boss: true })], 'perso', 'could'), 0);
 
 // ── Ordre à la main ──
 eq(
@@ -351,8 +358,51 @@ eq('jours passés, du plus récent au plus ancien', pastDays(hist, { '2026-12-05
   '2026-12-05',
 ]);
 const d7 = dayHistory(hist, {}, '2026-12-07');
-eq('journée : boss, puis absolument, bien, décalable', d7.tasks.map((t) => t.id), ['h3', 'h2', 'h1']);
+eq('journée : boss, puis ça compte, bien, décalable', d7.tasks.map((t) => t.id), ['h3', 'h2', 'h1']);
 eq('journée : nombre de faites', [d7.done, d7.tasks.length], [2, 3]);
+
+// ── « Pour… » et ton des textes ──
+eq('nom du jour', PRIORITIES.map((p) => priorityLabel(p)), ['Ça compte aujourd’hui', 'Ce serait bien', 'Cool mais décalable']);
+eq('nom de demain', PRIORITIES.map((p) => priorityLabel(p, true)), ['Ça compte demain', 'Ce serait bien', 'Cool mais décalable']);
+eq('pour : nettoyé', ['  Pour  avoir la tête libre ', 'pour… souffler', 'me poser', 'pourquoi pas', 'Pour', '', null].map(cleanWhy), [
+  'avoir la tête libre',
+  'souffler',
+  'me poser',
+  'pourquoi pas',
+  '',
+  '',
+  '',
+]);
+eq('pour : affiché', ['souffler', 'parce que j’y tiens', 'carte à jouer'].map(whyLabel), [
+  'pour souffler',
+  'parce que j’y tiens',
+  'pour carte à jouer',
+]);
+eq('tâche sans pour : pas de champ', ['why' in makeTask({ text: 'x' }), 'why' in makeTask({ text: 'x', why: 'pour ' })], [false, false]);
+eq('tâche avec pour', makeTask({ text: 'x', why: 'Pour souffler' }).why, 'souffler');
+const recW = { ...makeRecurring({ text: 'JIRA', area: 'taff', days: [0, 1, 2, 3, 4, 5, 6], why: 'pour souffler' }), id: 'rw' };
+let stW = ensureRecurring(normalizeState({ recurring: [recW] }), '2026-12-14');
+eq('récurrente : posée avec son pour', stW.tasks[0].why, 'souffler');
+stW = { ...stW, tasks: stW.tasks.map((t) => ({ ...t, done: true })) };
+stW = ensureRecurring(ensureRecurring(stW, '2026-12-15'), '2026-12-16');
+stW = setTaskWhy(stW, stW.tasks[1].id, 'pour partir l’esprit tranquille');
+eq('récurrente : modèle et occurrences à venir', [stW.recurring[0].why, ...stW.tasks.map((t) => t.why)], [
+  'partir l’esprit tranquille',
+  'souffler',
+  'partir l’esprit tranquille',
+  'partir l’esprit tranquille',
+]);
+eq('pour effacé partout', setTaskWhy(stW, stW.tasks[2].id, ' ').recurring[0].why, null);
+eq('tâche simple : les autres ne bougent pas', setTaskWhy(normalizeState({ tasks: [{ id: 'a' }, { id: 'b' }] }), 'a', 'souffler').tasks, [
+  { id: 'a', why: 'souffler' },
+  { id: 'b' },
+]);
+eq('objectif avec pour', goalAsTask({ id: 1, text: 'x', why: 'souffler' }, '2026-12-14').why, 'souffler');
+eq('reportée : question', [staleQuestion({ postponed: 2 }), staleQuestion({ postponed: 3, why: 'souffler' })], [
+  'Reportée 2 fois. Qu’est-ce que ça t’apporterait ?',
+  'Reportée 3 fois. Ça compte toujours pour toi ?',
+]);
+eq('idée : garde le pour', [ideaText({ text: 'FIRE', why: 'être libre' }), ideaText({ text: 'FIRE' })], ['FIRE, pour être libre', 'FIRE']);
 
 if (errors.length) {
   console.error(`✗ ${errors.length} erreur(s)\n${errors.map((e) => `  - ${e}`).join('\n')}`);

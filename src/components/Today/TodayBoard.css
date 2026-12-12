@@ -316,9 +316,10 @@
 .td-task-text {
   flex: 1;
   min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
   padding: 0;
   border: none;
   background: none;
@@ -329,9 +330,55 @@
   overflow-wrap: anywhere;
 }
 
+.td-task-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 100%;
+}
+
 .td-task.done .td-task-text {
   color: var(--text-tertiary);
+}
+
+.td-task.done .td-task-line {
   text-decoration: line-through;
+}
+
+/* « Pour… » : ce que la tâche apporte, en petit sous son texte */
+.td-why {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 400;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.td-task.done .td-why {
+  color: var(--text-tertiary);
+}
+
+.td-why-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.35rem 0.6rem;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.84rem;
+}
+
+.td-why-input:focus {
+  outline: none;
+  border-bottom-color: var(--border-strong);
+}
+
+.td-why-input::placeholder {
+  color: var(--text-tertiary);
 }
 
 .td-postponed {

@@ -11,12 +11,15 @@ export const AREAS = [
   { id: 'perso', label: 'Perso' },
 ];
 
-// Catégories d'importance, dans l'ordre d'affichage
+// Catégories d'importance, dans l'ordre d'affichage. Pas de ton d'ordre (« il faut »,
+// « absolument ») : Ugo préfère choisir ce qui compte pour lui.
 export const PRIORITIES = [
-  { id: 'must', label: 'À faire absolument', short: 'Absolument' },
+  { id: 'must', label: 'Ça compte aujourd’hui', tomorrow: 'Ça compte demain', short: 'Ça compte' },
   { id: 'should', label: 'Ce serait bien', short: 'Bien' },
   { id: 'could', label: 'Cool mais décalable', short: 'Décalable' },
 ];
+// Nom d'une catégorie sur la page du jour affiché (aujourd'hui ou demain)
+export const priorityLabel = (p, isTomorrow = false) => (isTomorrow && p.tomorrow) || p.label;
 export const DEFAULT_PRIORITY = 'should';
 export const priorityOf = (t) => (PRIORITIES.some((p) => p.id === t.priority) ? t.priority : DEFAULT_PRIORITY);
 
@@ -139,8 +142,8 @@ export const overdueTasks = (tasks, todayKey) =>
 
 // ── Places par catégorie ─────────────────────────────────────────
 // Une journée garde des listes courtes : « Ce serait bien » et « Cool mais décalable »
-// ont un nombre de places (par liste taff ou perso, tâches non faites). « Absolument »
-// n'est pas plafonné, mais au-delà de MAX_MUST l'écran demande si tout est vraiment absolu.
+// ont un nombre de places (par liste taff ou perso, tâches non faites). « Ça compte »
+// n'est pas plafonné, mais au-delà de MAX_MUST l'écran demande ce qui compte le plus.
 export const MAX_MUST = 3;
 export const areaOf = (t) => (t.area === 'taff' ? 'taff' : 'perso');
 export const groupOf = (t) => (t.boss ? 'must' : priorityOf(t));
@@ -184,6 +187,36 @@ export const sortByRank = (list) =>
 // pas si importante. On remet sa présence en question plutôt que de la traîner.
 export const STALE_AFTER = 2;
 export const isStale = (t) => !t.done && !t.isGoal && !t.recurringId && (t.postponed ?? 0) >= STALE_AFTER;
+export const staleQuestion = (t) =>
+  `Reportée ${t.postponed} fois. ${t.why ? 'Ça compte toujours pour toi ?' : 'Qu’est-ce que ça t’apporterait ?'}`;
+
+// ── Le « pour… » d'une tâche ─────────────────────────────────────
+// Ce qu'elle apporte, en quelques mots (« pour avoir la tête libre »). Toujours
+// facultatif et jamais réclamé. Rangé sans le « pour » du début.
+export const cleanWhy = (text) =>
+  String(text ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^pour(?=[\s….:]|$)[\s….:]*/i, '');
+
+export const whyLabel = (why) => (/^(parce|car|afin|histoire)(?=\s)/i.test(why) ? why : `pour ${why}`);
+
+// Écrit (ou efface, texte vide) le « pour… ». Pour une récurrente, il passe aussi au
+// modèle et aux occurrences pas encore faites : on l'écrit une fois, il revient.
+export const setTaskWhy = (state, id, text) => {
+  const task = state.tasks.find((t) => t.id === id);
+  if (!task) return state;
+  const why = cleanWhy(text) || null;
+  const rid = task.recurringId;
+  return {
+    ...state,
+    tasks: state.tasks.map((t) => (t.id === id || (rid && t.recurringId === rid && !t.done) ? { ...t, why } : t)),
+    recurring: rid ? state.recurring.map((r) => (r.id === rid ? { ...r, why } : r)) : state.recurring,
+  };
+};
+
+// Une tâche qui devient une idée garde son « pour… » dans son texte
+export const ideaText = (t) => (t.why ? `${t.text}, ${whyLabel(t.why)}` : t.text);
 
 // Une seule tâche boss par jour
 export const setBoss = (tasks, id) => {
@@ -323,13 +356,14 @@ export const stepsTemplate = (steps = []) =>
   }));
 
 // ── Tâches récurrentes ───────────────────────────────────────────
-export const makeRecurring = ({ text, area, priority, days, steps = [] }) => ({
+export const makeRecurring = ({ text, area, priority, days, steps = [], why = null }) => ({
   id: `rec_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
   text,
   area: area === 'taff' ? 'taff' : 'perso',
   priority: priority ?? DEFAULT_PRIORITY,
   days: [...days].sort(),
   steps: stepsTemplate(steps),
+  ...(cleanWhy(why) ? { why: cleanWhy(why) } : {}),
 });
 
 // Raccourcis de récurrence : chaque jour, en semaine (lundi à vendredi), ou une fois
@@ -379,7 +413,7 @@ export function ensureRecurring(state, key, { workDay = true } = {}) {
   );
   if (!due.length) return state;
   const created = due.map((r) => ({
-    ...makeTask({ text: r.text, area: r.area, date: key, priority: r.priority }),
+    ...makeTask({ text: r.text, area: r.area, date: key, priority: r.priority, why: r.why }),
     id: `task_${r.id}_${key}`,
     recurringId: r.id,
     // Elle revient avec ses étapes, toutes à refaire
@@ -432,7 +466,7 @@ export function parseQuickAdd(input) {
   return result;
 }
 
-export const makeTask = ({ text, area, date, boss = false, priority = DEFAULT_PRIORITY }) => ({
+export const makeTask = ({ text, area, date, boss = false, priority = DEFAULT_PRIORITY, why = null }) => ({
   id: `task_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
   text,
   area: area === 'taff' ? 'taff' : 'perso',
@@ -443,6 +477,7 @@ export const makeTask = ({ text, area, date, boss = false, priority = DEFAULT_PR
   doneAt: null,
   postponed: 0,
   createdAt: new Date().toISOString(),
+  ...(cleanWhy(why) ? { why: cleanWhy(why) } : {}),
 });
 
 // ── Bilan ────────────────────────────────────────────────────────
@@ -519,6 +554,7 @@ export const goalAsTask = (goal, date) => ({
   boss: false,
   postponed: 0,
   linked: (goal.questIds?.length ?? 0) + (goal.weekGoalIds?.length ?? 0) > 0,
+  ...(goal.why ? { why: goal.why } : {}),
 });
 
 const goalLinks = (g) => [...(g.questIds ?? []), ...(g.weekGoalIds ?? [])];
