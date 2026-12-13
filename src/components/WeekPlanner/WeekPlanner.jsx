@@ -29,8 +29,16 @@ import {
   isDailyQuest,
 } from "../../data/quests";
 import EventTypeLegend from "./EventTypeLegend";
-import { eventColor, eventLabel, eventTypeId } from "../../data/eventTypes";
+import { eventColor, eventLabel, eventTypeId, DEFAULT_EVENT_COLOR } from "../../data/eventTypes";
 import { planSubjectFor } from "../../data/questsPlan";
+import {
+  occurrenceKey,
+  seriesChanges,
+  editSeries,
+  editSeriesFrom,
+  clearOverrideFields,
+  isPastPart,
+} from "../../data/recurringSeries";
 import WeekQuests from "../Quests/WeekQuests";
 import RescheduleModal from "./RescheduleModal";
 import {
@@ -287,7 +295,7 @@ function computeGridStartHour(days, weekKey, weekData, recurring, exceptions, re
       if (!r.days?.includes(i)) continue;
       if (r.startDate && dateStr < r.startDate) continue;
       if (r.endDate && dateStr > r.endDate) continue;
-      const key = `${r.id}|${weekKey}|${i}`;
+      const key = occurrenceKey(r, weekKey, i);
       if (exceptions.includes(key)) continue;
       consider(recurringOverrides[key]?.time ?? r.time);
     }
@@ -401,9 +409,9 @@ function MobileMonthView({
       .filter((r) => r.days.includes(dayIndex))
       .filter((r) => !r.startDate || dayDateStr >= r.startDate)
       .filter((r) => !r.endDate || dayDateStr <= r.endDate)
-      .filter((r) => !exceptions.includes(`${r.id}|${wk}|${dayIndex}`))
+      .filter((r) => !exceptions.includes(occurrenceKey(r, wk, dayIndex)))
       // Titre ou horaire modifié pour cette occurrence (ex. la séance du jour d'un plan)
-      .map((r) => ({ ...r, ...(recurringOverrides?.[`${r.id}|${wk}|${dayIndex}`] || {}) }));
+      .map((r) => ({ ...r, ...(recurringOverrides?.[occurrenceKey(r, wk, dayIndex)] || {}) }));
 
     let oneTimeEvents = [];
     try {
@@ -426,7 +434,7 @@ function MobileMonthView({
 
     const isEventDone = (event) => {
       if (event.days !== undefined) {
-        return recurringDone.includes(`${event.id}|${wk}|${dayIndex}`);
+        return recurringDone.includes(occurrenceKey(event, wk, dayIndex));
       }
       return !!event.done;
     };
@@ -1061,9 +1069,9 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
       .filter((r) => r.days.includes(dayIndex))
       .filter((r) => !r.startDate || dayDateStr >= r.startDate)
       .filter((r) => !r.endDate || dayDateStr <= r.endDate)
-      .filter((r) => !exceptions.includes(`${r.id}|${weekKey}|${dayIndex}`))
+      .filter((r) => !exceptions.includes(occurrenceKey(r, weekKey, dayIndex)))
       .map((r) => {
-        const key = `${r.id}|${weekKey}|${dayIndex}`;
+        const key = occurrenceKey(r, weekKey, dayIndex);
         const ov = recurringOverrides[key];
         return {
           ...r,
@@ -1107,7 +1115,7 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
               .filter((r) => !r.startDate || nextDateStr >= r.startDate)
               .filter((r) => !r.endDate || nextDateStr <= r.endDate)
               .filter(
-                (r) => !exceptions.includes(`${r.id}|${weekKey}|${nextIdx}`),
+                (r) => !exceptions.includes(occurrenceKey(r, weekKey, nextIdx)),
               )
               .filter((r) => isPostMidnight(r.time))
               .map((r) => ({
@@ -1237,7 +1245,7 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
 
     if (activity._recurring) {
       // Move only this week's occurrence: suppress the original and add a one-time copy
-      const sourceKey = `${activity.id}|${weekKey}|${sourceDayIndex}`;
+      const sourceKey = occurrenceKey(activity, weekKey, sourceDayIndex);
       setExceptions((prev) => [
         ...prev.filter((k) => k !== sourceKey),
         sourceKey,
@@ -1471,7 +1479,14 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
   const handleEdit = (updatedActivity) => {
     const { activity } = editingActivity;
     if (activity._recurring) {
-      setPendingRecurringEdit({ original: activity, updated: updatedActivity });
+      const day = activity._storedDayIndex;
+      setPendingRecurringEdit({
+        original: activity,
+        updated: updatedActivity,
+        // Jour de l'occurrence, au format de startDate et endDate
+        from: days[day].toISOString().split("T")[0],
+        key: occurrenceKey(activity, weekKey, day),
+      });
       setEditingActivity(null);
     } else {
       // targetDay et targetWeekShift pilotent le déplacement : ils ne sont pas stockés
@@ -1545,30 +1560,31 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
     }
   };
 
-  const applyRecurringEditAll = () => {
-    const { original, updated } = pendingRecurringEdit;
-    setRecurring((prev) =>
-      prev.map((r) =>
-        r.id === original.id
-          ? {
-              ...r,
-              title: updated.title,
-              time: updated.time,
-              endTime: updated.endTime,
-              color: updated.color,
-              days: updated.days ?? r.days,
-              questIds: updated.questIds ?? r.questIds,
-              category: updated.category,
-            }
-          : r,
-      ),
+  // Toute la série, ou « à partir de cette date » : la série est alors coupée en deux.
+  // Seuls les champs changés dans le formulaire passent à la série, et l'occurrence
+  // modifiée montre aussitôt les nouvelles valeurs.
+  const applyRecurringEdit = (scope) => {
+    const { original, updated, from, key } = pendingRecurringEdit;
+    // Sans couleur, la série s'affiche avec la couleur par défaut : la garder n'est pas un changement
+    const patch = seriesChanges(
+      { ...original, color: original.color ?? DEFAULT_EVENT_COLOR },
+      updated,
     );
+    if (Object.keys(patch).length) {
+      setRecurring((prev) =>
+        scope === "from"
+          ? editSeriesFrom(prev, original.id, from, patch, `recur_${Date.now()}`)
+          : editSeries(prev, original.id, patch),
+      );
+      if (recurringOverrides[key]) {
+        setRecurringOverrides((prev) => clearOverrideFields(prev, key, patch));
+      }
+    }
     setPendingRecurringEdit(null);
   };
 
   const applyRecurringEditOne = () => {
-    const { original, updated } = pendingRecurringEdit;
-    const key = `${original.id}|${weekKey}|${original._storedDayIndex}`;
+    const { updated, key } = pendingRecurringEdit;
     setRecurringOverrides((prev) => ({
       ...prev,
       [key]: {
@@ -1596,7 +1612,7 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
   };
 
   const handleDeleteRecurringOne = (activity, dayIndex) => {
-    setExceptions((prev) => [...prev, `${activity.id}|${weekKey}|${dayIndex}`]);
+    setExceptions((prev) => [...prev, occurrenceKey(activity, weekKey, dayIndex)]);
   };
 
   const handleDeleteRecurringAll = (recurringId) => {
@@ -1721,7 +1737,7 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
   const isDoneActivity = (activity) => {
     const storedDay = activity._storedDayIndex;
     if (activity._recurring)
-      return recurringDone.includes(`${activity.id}|${weekKey}|${storedDay}`);
+      return recurringDone.includes(occurrenceKey(activity, weekKey, storedDay));
     return !!activity.done;
   };
 
@@ -1731,7 +1747,7 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
     const newDone = !isDoneActivity(activity);
     applyEventQuests(activity.questIds, days[storedDay], newDone);
     if (activity._recurring) {
-      const key = `${activity.id}|${weekKey}|${storedDay}`;
+      const key = occurrenceKey(activity, weekKey, storedDay);
       setRecurringDone((prev) =>
         newDone ? [...prev, key] : prev.filter((k) => k !== key),
       );
@@ -2355,7 +2371,7 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
     const activity = reportingActivity;
     const storedDay = activity._storedDayIndex;
     if (activity._recurring) {
-      const key = `${activity.id}|${weekKey}|${storedDay}`;
+      const key = occurrenceKey(activity, weekKey, storedDay);
       setRecurringOverrides((prev) => ({
         ...prev,
         [key]: { ...(prev[key] || {}), time: newTime, endTime: newEndTime },
@@ -2495,7 +2511,7 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
     const dayIndex = (date.getDay() + 6) % 7;
     const wk = getWeekKeyForDate(date);
     if (event.days !== undefined) {
-      const key = `${event.id}|${wk}|${dayIndex}`;
+      const key = occurrenceKey(event, wk, dayIndex);
       applyEventQuests(event.questIds, date, !recurringDone.includes(key));
       setRecurringDone((prev) =>
         prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
@@ -2554,6 +2570,7 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
     for (const r of recurring) {
       if (typeof r.title !== "string") continue;
       if (!r.title.toLowerCase().includes(q)) continue;
+      if (isPastPart(r, recurring)) continue;
       results.push({ ...r, _key: `recur|${r.id}`, _date: null });
     }
 
@@ -3693,9 +3710,10 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
               Modifier <strong>"{pendingRecurringEdit.original.title}"</strong>
             </p>
             <p className="confirm-recur-sub">
-              Modifier uniquement cette occurrence ou toute la série ?
+              Modifier uniquement cette occurrence, à partir de cette date, ou
+              toute la série ?
             </p>
-            <div className="form-actions">
+            <div className="form-actions" style={{ flexWrap: "wrap" }}>
               <button
                 className="btn-secondary"
                 onClick={() => setPendingRecurringEdit(null)}
@@ -3705,7 +3723,16 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
               <button className="btn-secondary" onClick={applyRecurringEditOne}>
                 Cette occurrence
               </button>
-              <button className="btn-primary" onClick={applyRecurringEditAll}>
+              <button
+                className="btn-secondary"
+                onClick={() => applyRecurringEdit("from")}
+              >
+                À partir de cette date
+              </button>
+              <button
+                className="btn-primary"
+                onClick={() => applyRecurringEdit("all")}
+              >
                 Toute la série
               </button>
             </div>

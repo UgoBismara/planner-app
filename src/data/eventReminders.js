@@ -1,6 +1,8 @@
 // Rappels « dans 15 min » pour les événements de la Semaine, envoyés par
 // api/notify.js. Logique pure, vérifiée par npm run check:today.
 
+import { occurrenceKey } from './recurringSeries.js';
+
 const toMin = (time) => {
   if (!time || typeof time !== 'string') return null;
   const [h, m] = time.split(':').map(Number);
@@ -85,9 +87,9 @@ export function eventsOn(date, isoDay, { weekData, recurring = [], exceptions = 
     .filter((r) => Array.isArray(r.days) && r.days.includes(dayIndex))
     .filter((r) => !r.startDate || isoDay >= r.startDate)
     .filter((r) => !r.endDate || isoDay <= r.endDate)
-    .filter((r) => !exceptions.includes(`${r.id}|${weekKey}|${dayIndex}`))
+    .filter((r) => !exceptions.includes(occurrenceKey(r, weekKey, dayIndex)))
     .forEach((r) => {
-      const a = { ...r, ...(overrides[`${r.id}|${weekKey}|${dayIndex}`] ?? {}) };
+      const a = { ...r, ...(overrides[occurrenceKey(r, weekKey, dayIndex)] ?? {}) };
       if (a.allDay) return;
       const start = toMin(a.time);
       if (start === null || start < 120) return;
@@ -123,9 +125,9 @@ export function dayActivities(date, isoDay, { weekData, recurring = [], exceptio
     .filter((r) => Array.isArray(r.days) && r.days.includes(dayIndex))
     .filter((r) => !r.startDate || isoDay >= r.startDate)
     .filter((r) => !r.endDate || isoDay <= r.endDate)
-    .filter((r) => !list(exceptions).includes(`${r.id}|${weekKey}|${dayIndex}`))
+    .filter((r) => !list(exceptions).includes(occurrenceKey(r, weekKey, dayIndex)))
     .forEach((r) => {
-      const occ = `${r.id}|${weekKey}|${dayIndex}`;
+      const occ = occurrenceKey(r, weekKey, dayIndex);
       out.push(entry(r.id, { ...r, ...(dict(overrides)[occ] ?? {}) }, list(recurringDone).includes(occ)));
     });
   return out.sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));

@@ -3,6 +3,7 @@ import { CalendarPlus, Check, ChevronLeft, ChevronRight, Flag, Info, TriangleAle
 import { useLocalStorage } from '../../hooks/useLocalStorage';
 import { QUESTS_KEY, WEEK_LOG_KEY, dateKey, daysLeft, weekKeyOf, parseDateKey } from '../../data/quests';
 import { RECURRING_KEY, RECURRING_OVERRIDES_KEY } from '../../data/questsPlan';
+import { occurrenceId } from '../../data/recurringSeries';
 import {
   DRILLS,
   MILESTONES,
@@ -93,7 +94,7 @@ export default function SwimBoard() {
       rec = withSwimEvent(rec);
       setRecurring(rec);
     }
-    const key = occurrenceKey(findSwimEvent(rec).id, s.date);
+    const key = occurrenceKey(occurrenceId(findSwimEvent(rec)), s.date);
     if (recurringDone.includes(key) === nextDone) return;
     setRecurringDone((prev) => (nextDone ? [...prev, key] : prev.filter((k) => k !== key)));
     setWeekLog((prev) => withSwimCount(prev, quests, s.date, nextDone));

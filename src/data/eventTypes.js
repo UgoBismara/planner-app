@@ -88,8 +88,11 @@ const EMOJI = /\p{Extended_Pictographic}️?/gu;
 export const eventLabel = (activity) =>
   (activity.title ?? '').replace(EMOJI, '').replace(/\s{2,}/g, ' ').trim();
 
+// Couleur d'un événement sans type ni couleur choisie
+export const DEFAULT_EVENT_COLOR = '#0A84FF';
+
 export const eventColor = (activity) =>
-  eventTypeById(eventTypeId(activity))?.color ?? activity.color ?? '#0A84FF';
+  eventTypeById(eventTypeId(activity))?.color ?? activity.color ?? DEFAULT_EVENT_COLOR;
 
 // « 9 h », « 1 h 30 », « 45 min »
 export const formatDuration = (minutes) => {

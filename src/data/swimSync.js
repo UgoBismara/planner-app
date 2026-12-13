@@ -3,6 +3,7 @@
 // étapes de la quête « Triathlon S ».
 import { emptyWeek, parseDateKey, typeOf, weekKeyOf } from './quests';
 import { LEGACY_SWIM_TITLES, PLAN_SWIM_EVENT, goalDayKey, plannerWeekKey } from './questsPlan';
+import { occurrenceId } from './recurringSeries.js';
 import {
   SESSIONS,
   SWIM_EVENT_ID,
@@ -28,7 +29,8 @@ export const findSwimEvent = (recurring) =>
   (recurring ?? []).find((r) => (r.questIds ?? []).includes(SWIM_QUEST_ID)) ??
   null;
 
-// Clé de l'occurrence du jour de la séance, comme dans WeekPlanner
+// Clé de l'occurrence du jour de la séance, comme dans WeekPlanner. eventId : celui des
+// clés d'occurrence (occurrenceId), commun aux deux parties d'une série coupée.
 export const occurrenceKey = (eventId, dateKeyStr) => {
   const date = parseDateKey(dateKeyStr);
   return `${eventId}|${plannerWeekKey(date)}|${dayIndexOf(date)}`;
@@ -36,7 +38,7 @@ export const occurrenceKey = (eventId, dateKeyStr) => {
 
 export const isSessionDone = (session, recurring, recurringDone) => {
   const event = findSwimEvent(recurring);
-  return Boolean(event && (recurringDone ?? []).includes(occurrenceKey(event.id, session.date)));
+  return Boolean(event && (recurringDone ?? []).includes(occurrenceKey(occurrenceId(event), session.date)));
 };
 
 // 'missing' : jamais importées ; 'outdated' : le programme a changé depuis l'import ; 'ok'
@@ -44,7 +46,7 @@ export const swimTitlesStatus = (recurring, overrides) => {
   const event = findSwimEvent(recurring);
   if (!event) return 'missing';
   const sessions = SESSIONS.filter((s) => event.days.includes(dayIndexOf(parseDateKey(s.date))));
-  const titles = sessions.map((s) => overrides?.[occurrenceKey(event.id, s.date)]?.title);
+  const titles = sessions.map((s) => overrides?.[occurrenceKey(occurrenceId(event), s.date)]?.title);
   if (titles.every((t) => !t || t === PLAN_SWIM_EVENT.title)) return 'missing';
   const stale = sessions.some((s, i) => !titles[i] || (titles[i] !== sessionEventTitle(s) && isOwnTitle(titles[i])));
   return stale ? 'outdated' : 'ok';
@@ -62,7 +64,7 @@ export const withSwimTitles = (overrides, event) => {
   let written = 0;
   SESSIONS.forEach((s) => {
     if (!event.days.includes(dayIndexOf(parseDateKey(s.date)))) return;
-    const key = occurrenceKey(event.id, s.date);
+    const key = occurrenceKey(occurrenceId(event), s.date);
     const current = next[key]?.title;
     const title = sessionEventTitle(s);
     if (current === title || (current && !isOwnTitle(current))) return;

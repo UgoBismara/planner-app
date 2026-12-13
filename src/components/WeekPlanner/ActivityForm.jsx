@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { TriangleAlert } from 'lucide-react';
-import { EVENT_TYPES, guessEventType } from '../../data/eventTypes';
+import { EVENT_TYPES, guessEventType, DEFAULT_EVENT_COLOR } from '../../data/eventTypes';
 
 // Couleurs système iOS (mode sombre), bien distinctes ; même ordre de préférence qu'avant
 const COLORS = ['#FF453A', '#0A84FF', '#30D158', '#FF9F0A', '#BF5AF2', '#40C8E0', '#FF375F', '#FFD60A', '#64D2FF', '#63E6E2', '#5E5CE6', '#AC8E68'];
@@ -165,8 +165,11 @@ export default function ActivityForm({ dayIndex, days, activity, existingActivit
   const [isAllDay, setIsAllDay] = useState(isEditMode && !activity.time);
   const [time, setTime] = useState(activity?.time ?? '');
   const [endTime, setEndTime] = useState(activity?.endTime ?? '');
+  // Modification : la couleur affichée (sinon enregistrer donnait une couleur au hasard
+  // à un événement qui n'en avait pas)
   const [color, setColor] = useState(
-    activity?.color ?? pickDistinctColor((existingActivities || []).map((a) => a.color))
+    activity?.color ??
+      (isEditMode ? DEFAULT_EVENT_COLOR : pickDistinctColor((existingActivities || []).map((a) => a.color)))
   );
   const [isRecurring, setIsRecurring] = useState(activity?._recurring ?? false);
   const [recurDays, setRecurDays] = useState(activity?.days ?? [effectiveDayIndex]);
