@@ -1740,6 +1740,16 @@
   padding-left: 2.85rem;
 }
 
+/* Lien vers l'onglet Renfo, aligné sur les étapes */
+.td-renfo-link {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 32px;
+  margin: -0.25rem 0 0.35rem 2.85rem;
+}
+
 /* ── Liste vide : bravo ── */
 .td-cheer {
   display: flex;

@@ -70,7 +70,6 @@ Natation :
 - npm run check:swim avant de livrer une modification du programme
 
 Renfo (blessure ischio au ski, 14 déc.) :
-- Depuis la tâche Renfo d’Aujourd’hui, ouvrir l’onglet Renfo d’un tap (aujourd’hui il faut passer par Plus)
 - Jours des séances des étapes 2 et 3 fixés à lun, mer, ven et l’entretien au mercredi : à revoir avec Ugo quand il reprend l’ultimate (lun, jeu)
 - npm run check:renfo avant de livrer une modification du programme
 

@@ -4,6 +4,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Dumbbell,
   Feather,
   Flame,
   GripVertical,
@@ -100,6 +101,7 @@ import {
 import { IDEAS_KEY, makeIdea } from '../../data/ideas';
 import { plannerWeekKey, dayActivities } from '../../data/eventReminders';
 import { pushSupport, currentEndpoint, subscribePush, unsubscribePush, sendTestPush } from '../../data/pushClient';
+import { isRenfoRecurring } from '../../data/renfoPlan';
 import './TodayBoard.css';
 
 const WEEKDAYS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
@@ -114,7 +116,8 @@ const priorityOptions = (hasPlace) => PRIORITY_OPTIONS.map((o) => ({ ...o, disab
 
 const greeting = (d) => (d.getHours() < 12 ? 'Bonjour' : d.getHours() < 18 ? 'Bon après-midi' : 'Bonsoir');
 
-export default function TodayBoard() {
+// onOpenTab : ouvre un autre onglet de l'appli (les exercices d'une séance Renfo)
+export default function TodayBoard({ onOpenTab }) {
   // Horloge : la liste bascule à l'heure du taff, et le jour change à minuit
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -559,6 +562,7 @@ export default function TodayBoard() {
     recurring,
     todayKey,
     tomorrowKey,
+    onOpenTab,
   };
 
   return (
@@ -1602,6 +1606,7 @@ function TaskRow({
   recurring,
   todayKey,
   tomorrowKey,
+  onOpenTab,
 }) {
   const open = openTask === task.id;
   const steps = stepsOf(task);
@@ -1674,6 +1679,13 @@ function TaskRow({
       {/* Étapes visibles tant que la tâche n'est pas faite : on avance même sans finir */}
       {steps.length > 0 && !task.done && !inbox && (
         <StepList steps={steps} onToggle={(stepId) => onToggleStep(task.id, stepId)} />
+      )}
+
+      {/* Séance du programme Renfo : les exercices (dessins, vidéos) à un tap */}
+      {rec && isRenfoRecurring(rec) && !task.done && !inbox && onOpenTab && (
+        <button type="button" className="td-link td-renfo-link" onClick={() => onOpenTab('renfo')}>
+          <Dumbbell size={13} aria-hidden="true" /> Voir les exercices
+        </button>
       )}
 
       {isStale(task) && !inbox && (

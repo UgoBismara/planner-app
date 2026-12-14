@@ -140,7 +140,7 @@ export default function App() {
       </header>
 
       <main className="app-main">
-        {activeTab === 'today' && <TodayBoard />}
+        {activeTab === 'today' && <TodayBoard onOpenTab={openTab} />}
         {activeTab === 'week' && (
           <WeekPlanner weekOffset={weekOffset} setWeekOffset={setWeekOffset} />
         )}
