@@ -14,6 +14,7 @@ import './App.css';
 // Chargé à la première ouverture : KaTeX, Markdown et le contenu ne pèsent pas sur le planner
 const MathsBoard = lazy(() => import('./components/Maths/MathsBoard'));
 const SwimBoard = lazy(() => import('./components/Swim/SwimBoard'));
+const RenfoBoard = lazy(() => import('./components/Renfo/RenfoBoard'));
 
 // bar : visible dans la barre du haut sur ordinateur ; primary : dans la barre du bas sur
 // téléphone (4 places). Tous les autres onglets passent dans le menu « Plus ».
@@ -25,6 +26,8 @@ const TABS = [
   { id: 'week', label: 'Semaine', bar: true, primary: true },
   // Rangés dans « Plus » sur ordinateur (tri du 2026-12-03)
   { id: 'swim', label: 'Natation', primary: true },
+  // Renforcement après la blessure à l'ischio (2026-12-14)
+  { id: 'renfo', label: 'Renfo' },
   { id: 'maths', label: 'Maths' },
   { id: 'ideas', label: 'Idées' },
   { id: 'quests', label: 'Quêtes' },
@@ -157,6 +160,11 @@ export default function App() {
         {activeTab === 'swim' && (
           <Suspense fallback={<p className="tab-loading">Chargement…</p>}>
             <SwimBoard />
+          </Suspense>
+        )}
+        {activeTab === 'renfo' && (
+          <Suspense fallback={<p className="tab-loading">Chargement…</p>}>
+            <RenfoBoard />
           </Suspense>
         )}
       </main>

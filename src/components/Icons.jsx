@@ -87,6 +87,7 @@ export const TabIcon = mapped(
     vinted: Tag,
     maths: Sigma,
     swim: Waves,
+    renfo: Dumbbell,
     cards: Layers,
     pacte: HeartHandshake,
   },
