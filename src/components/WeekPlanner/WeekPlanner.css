@@ -536,6 +536,11 @@
   opacity: 0.85;
 }
 
+/* Un bandeau effectué se grise comme les autres événements */
+.cal-activity-block.block-span.is-done {
+  opacity: 0.55;
+}
+
 .multiday-cont-label {
   font-size: 0.65rem;
   color: var(--text-secondary);

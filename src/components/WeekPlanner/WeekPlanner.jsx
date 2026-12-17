@@ -1173,6 +1173,7 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
             ...a,
             _storedDayIndex: j,
             _fromPastWeekSetter: setter,
+            _weeksBack: weeksBack,
             _isContinuation: true,
             _isLastDay: isLastDay,
             _displayTime: MULTIDAY_DISPLAY_START,
@@ -1745,14 +1746,18 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
     e.stopPropagation();
     const storedDay = activity._storedDayIndex;
     const newDone = !isDoneActivity(activity);
-    applyEventQuests(activity.questIds, days[storedDay], newDone);
+    // Un événement de plusieurs jours commencé une semaine plus tôt est stocké là-bas,
+    // et c'est son jour de début qui compte pour les quêtes.
+    const startDate = new Date(days[storedDay]);
+    startDate.setDate(startDate.getDate() - (activity._weeksBack ?? 0) * 7);
+    applyEventQuests(activity.questIds, startDate, newDone);
     if (activity._recurring) {
       const key = occurrenceKey(activity, weekKey, storedDay);
       setRecurringDone((prev) =>
         newDone ? [...prev, key] : prev.filter((k) => k !== key),
       );
     } else {
-      setWeekData((prev) => {
+      (activity._fromPastWeekSetter ?? setWeekData)((prev) => {
         const updated = [...prev];
         updated[storedDay] = updated[storedDay].map((a) =>
           a.id === activity.id ? { ...a, done: newDone } : a,
