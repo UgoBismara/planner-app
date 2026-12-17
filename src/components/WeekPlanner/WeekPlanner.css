@@ -2567,8 +2567,13 @@
   display: none;
 }
 
-/* Type mis en avant depuis la légende : les autres s'estompent */
-.type-dimmed {
+/* Type mis en avant depuis la légende : les autres s'estompent, même faits ou en
+   bandeau (leurs règles d'opacité, plus précises, passaient sinon devant celle-ci) */
+.type-dimmed,
+.cal-activity-block.type-dimmed.is-done,
+.cal-activity-block.type-dimmed.block-span,
+.cal-activity-pill.type-dimmed.is-done,
+.activity-card.type-dimmed.is-done {
   opacity: 0.18;
 }
 

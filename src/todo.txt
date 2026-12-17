@@ -20,7 +20,7 @@ Planning :
 - [x] Poser une activité pendant un événement de plusieurs jours (le bandeau passe en fond, pleine largeur pour l'activité)
 - Bandeau multi-jours entièrement recouvert par des activités : seul son liseré de gauche reste cliquable, prévoir une autre prise si ça gêne
 - [x] Événement de plusieurs jours validé : le bandeau ne se grisait pas (son opacité passait devant celle des événements faits), et le ✓ du dernier jour ne faisait rien s'il avait commencé une semaine plus tôt
-- Filtre par type d'événement : les événements faits et les bandeaux multi-jours d'un autre type ne s'estompent pas (leur opacité passe devant celle du filtre)
+- [x] Filtre par type d'événement : les événements faits et les bandeaux multi-jours d'un autre type ne s'estompaient pas (leur opacité passait devant celle du filtre)
 
 Repas :
 - [x] (Téléphone) Affichages des repas jour par jour
