@@ -116,7 +116,8 @@
   background: var(--bg-card);
   position: sticky;
   top: calc(var(--sticky-top, 0px) + var(--sticky-nav-h, 0px) + var(--sticky-tabs-h, 0px));
-  z-index: 9;
+  /* Sous la barre de navigation (9) : le mini-calendrier qui s'y ouvre passe devant */
+  z-index: 8;
 }
 
 .time-gutter-header {
