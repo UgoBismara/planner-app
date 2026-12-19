@@ -137,8 +137,12 @@ export const autoArea = (date, win) => {
 export const tasksOn = (tasks, key) => tasks.filter((t) => t.date === key);
 export const inboxTasks = (tasks) => tasks.filter((t) => !t.date && !t.done);
 // Une tâche récurrente non faite ne traîne pas : la suivante la remplace
-export const overdueTasks = (tasks, todayKey) =>
-  tasks.filter((t) => t.date && t.date < todayKey && !t.done && !t.recurringId);
+// Un jour sans taff (workDay false), les tâches taff restées d'avant n'apparaissent pas :
+// elles attendent le prochain jour de taff
+export const overdueTasks = (tasks, todayKey, { workDay = true } = {}) =>
+  tasks.filter(
+    (t) => t.date && t.date < todayKey && !t.done && !t.recurringId && (workDay || areaOf(t) !== 'taff'),
+  );
 
 // ── Places par catégorie ─────────────────────────────────────────
 // Une journée garde des listes courtes : « Ce serait bien » et « Cool mais décalable »
@@ -568,6 +572,23 @@ export function missedRecurring(state, todayKey, isWorkDay = () => true) {
     });
   }
   return out;
+}
+
+// Cocher ou décocher une tâche d'un jour passé, depuis « Jours précédents ». Une
+// récurrente reconstituée (missed) devient une vraie tâche, faite ce jour-là ; décochée
+// ensuite, elle reste comme récurrente pas faite.
+export function togglePastTask(state, task) {
+  const now = new Date().toISOString();
+  if (task.missed) {
+    if (state.tasks.some((t) => t.recurringId === task.recurringId && t.date === task.date)) return state;
+    const rec = state.recurring.find((r) => r.id === task.recurringId);
+    const made = makeTask({ text: task.text, area: task.area, date: task.date, priority: task.priority, why: rec?.why });
+    return { ...state, tasks: [...state.tasks, { ...made, recurringId: task.recurringId, done: true, doneAt: now }] };
+  }
+  return {
+    ...state,
+    tasks: state.tasks.map((t) => (t.id === task.id ? { ...t, done: !t.done, doneAt: t.done ? null : now } : t)),
+  };
 }
 
 const GROUP_ORDER = ['must', 'should', 'could'];

@@ -2383,15 +2383,30 @@
 }
 
 .td-past-mark {
+  position: relative;
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 16px;
   height: 16px;
+  padding: 0;
   border-radius: 50%;
   border: 1.5px solid var(--border-strong);
+  background: transparent;
   color: var(--bg-card);
+  cursor: pointer;
+}
+
+/* Le rond est petit : la zone à toucher déborde autour */
+.td-past-mark::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
+}
+
+.td-past-mark:hover {
+  border-color: var(--success);
 }
 
 .td-past-row.done .td-past-mark {

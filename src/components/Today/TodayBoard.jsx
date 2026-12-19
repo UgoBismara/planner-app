@@ -79,6 +79,7 @@ import {
   ensureRecurring,
   unlinkRecurring,
   missedRecurring,
+  togglePastTask,
   MAX_MUST,
   areaOf,
   groupOf,
@@ -214,7 +215,7 @@ export default function TodayBoard({ onOpenTab }) {
   const fitOn = (key, task) => fitPriority(listOn(key), settings, areaOf(task), priorityOf(task), task.id);
   const canMove = (task, key) => !key || task.date === key || fitOn(key, task) !== null;
   const inbox = inboxTasks(tasks);
-  const overdue = overdueTasks(tasks, todayKey);
+  const overdue = overdueTasks(tasks, todayKey, { workDay: Boolean(workToday) });
   const summary = daySummary(dayTasks);
   const review = reviews[todayKey];
 
@@ -370,6 +371,7 @@ export default function TodayBoard({ onOpenTab }) {
     setTasks((list) => moveTask(list, id, date).map((t) => (t.id === id ? { ...t, priority: p } : t)));
   };
   const moveDone = (id, date) => update((s) => moveDoneTask(s, id, date));
+  const togglePast = (task) => update((s) => togglePastTask(s, task));
   // Un seul boss par jour, tâche ou objectif de la Semaine
   const toggleBoss = (id) => {
     if (String(id).startsWith(GOAL_PREFIX)) {
@@ -799,7 +801,7 @@ export default function TodayBoard({ onOpenTab }) {
           </ul>
         </Fold>
       )}
-      {!isTomorrow && <PastDays tasks={pastTasks} reviews={reviews} todayKey={todayKey} onMoveDone={moveDone} />}
+      {!isTomorrow && <PastDays tasks={pastTasks} reviews={reviews} todayKey={todayKey} onMoveDone={moveDone} onToggle={togglePast} />}
       </div>
 
       <section className="td-review-cta">
@@ -1152,9 +1154,9 @@ function BossPicker({ candidates, onPick, label }) {
 }
 
 // ── Jours précédents ─────────────────────────────────────────────
-// Replié par défaut : un jour à la fois, du plus récent au plus ancien. Toucher une
-// tâche faite permet de la ranger à un autre jour.
-function PastDays({ tasks, reviews, todayKey, onMoveDone }) {
+// Replié par défaut : un jour à la fois, du plus récent au plus ancien. Le rond coche
+// ou décoche la tâche ; toucher une tâche faite permet de la ranger à un autre jour.
+function PastDays({ tasks, reviews, todayKey, onMoveDone, onToggle }) {
   const days = useMemo(() => pastDays(tasks, reviews, todayKey), [tasks, reviews, todayKey]);
   // On retient le jour, pas sa position : déplacer une tâche peut ajouter ou vider un jour
   const [dayKey, setDayKey] = useState(null);
@@ -1192,9 +1194,17 @@ function PastDays({ tasks, reviews, todayKey, onMoveDone }) {
           {day.tasks.map((t) => (
             <div key={t.id} className="td-past-item">
               <div className={`td-mini-row td-past-row${t.done ? ' done' : ''}`}>
-                <span className="td-past-mark" role="img" aria-label={t.done ? 'faite' : 'pas faite'}>
+                <button
+                  className="td-past-mark"
+                  aria-pressed={t.done}
+                  aria-label={t.done ? `Décocher « ${t.text} »` : `Cocher « ${t.text} »`}
+                  onClick={() => {
+                    if (t.done && openId === t.id) setOpenId(null);
+                    onToggle(t);
+                  }}
+                >
                   {t.done && <Check size={11} strokeWidth={3} />}
-                </span>
+                </button>
                 <span className={`td-area-dot ${areaOf(t)}`} />
                 {t.done ? (
                   <button

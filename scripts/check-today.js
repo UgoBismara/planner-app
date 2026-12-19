@@ -33,6 +33,7 @@ import {
   ensureRecurring,
   unlinkRecurring,
   missedRecurring,
+  togglePastTask,
   normalizeState,
   hasRoom,
   fitPriority,
@@ -258,6 +259,25 @@ eq('manquées : taff seulement les jours de taff', missedKeys((k) => k !== '2026
 const m2 = dayHistory([...mState.tasks, ...missedRecurring(mState, '2026-12-05')], {}, '2026-12-02');
 eq('manquées : comptées pas faites dans leur jour', [m2.done, m2.tasks.length], [0, 2]);
 eq('manquées : sans id daté, rien n’est deviné', missedRecurring(normalizeState({ recurring: [rec] }), '2026-12-05').length, 0);
+
+// Cocher un jour passé
+const missedOne = missedRecurring(mState, '2026-12-05').find((t) => t.date === '2026-12-02' && t.text === 'Étirements');
+const ticked = togglePastTask(mState, missedOne);
+const made = ticked.tasks.find((t) => t.date === '2026-12-02' && t.recurringId === recDaily.id);
+eq('cochée : la manquée devient une vraie tâche faite ce jour-là', [made?.done, made?.text, ticked.tasks.length], [true, 'Étirements', 2]);
+eq('cochée : elle ne compte plus comme manquée', missedRecurring(ticked, '2026-12-05').some((t) => t.id === missedOne.id), false);
+eq('cochée deux fois : pas de doublon', togglePastTask(ticked, missedOne).tasks.length, 2);
+const unticked = togglePastTask(ticked, made);
+eq('décochée : reste, pas faite et hors des restes', [unticked.tasks.find((t) => t.id === made.id)?.done, overdueTasks(unticked.tasks, '2026-12-05').length], [false, 0]);
+eq('décocher une tâche faite d’un jour passé', togglePastTask(mState, mState.tasks[0]).tasks[0].done, false);
+
+// Restées d'avant un jour sans taff
+const leftovers = [
+  { ...makeTask({ text: 'Relancer le client', area: 'taff', date: '2026-12-04' }), id: 'lt' },
+  { ...makeTask({ text: 'Racheter du café', area: 'perso', date: '2026-12-04' }), id: 'lp' },
+];
+eq('restées d’avant : tout un jour de taff', overdueTasks(leftovers, '2026-12-05').map((t) => t.id), ['lt', 'lp']);
+eq('restées d’avant : sans le taff un jour sans taff', overdueTasks(leftovers, '2026-12-05', { workDay: false }).map((t) => t.id), ['lp']);
 
 // ── Notifications ──
 eq('Paris en hiver (UTC+1)', parisNow(new Date(Date.UTC(2026, 11, 3, 6, 30))), { key: '2026-12-03', hour: 7 });
