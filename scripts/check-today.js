@@ -32,6 +32,7 @@ import {
   makeRecurring,
   ensureRecurring,
   unlinkRecurring,
+  missedRecurring,
   normalizeState,
   hasRoom,
   fitPriority,
@@ -232,6 +233,31 @@ const recDone = { ...makeTask({ text: 'Mails', date: '2026-12-01' }), id: 'm0', 
 const unlinked = unlinkRecurring([...st.tasks, recToday, recDone], ['r1'], '2026-12-03');
 eq('modèle supprimé : seule la manquée garde son lien', unlinked.map((t) => t.recurringId), ['r1', null, null]);
 eq('modèle supprimé : la manquée ne passe pas en retard', overdueTasks(unlinked, '2026-12-03').length, 0);
+
+// Récurrentes manquées reconstituées : créée le mardi 1er, aujourd'hui le samedi 5
+const atNoon = (y, m, d) => new Date(y, m - 1, d, 12).getTime();
+const recDaily = { ...makeRecurring({ text: 'Étirements', area: 'perso', days: [0, 1, 2, 3, 4, 5, 6] }), id: `rec_${atNoon(2026, 12, 1)}_abcd` };
+const recTaff = { ...makeRecurring({ text: 'Mails', area: 'taff', days: [0, 1, 2, 3, 4] }), id: `rec_${atNoon(2026, 12, 1)}_efgh` };
+const mState = normalizeState({
+  recurring: [recDaily, recTaff],
+  recurringGen: { '2026-12-04': [recDaily.id] },
+  tasks: [{ ...makeTask({ text: 'Étirements', date: '2026-12-03' }), id: 'e3', recurringId: recDaily.id, done: true }],
+});
+const missedKeys = (isWork) => missedRecurring(mState, '2026-12-05', isWork).map((t) => `${t.text} ${t.date}`);
+eq('manquées : ni le jour de création, ni un jour avec sa tâche, et la trace du 4 fait foi', missedKeys(() => true), [
+  'Étirements 2026-12-02',
+  'Mails 2026-12-02',
+  'Mails 2026-12-03',
+  'Étirements 2026-12-04',
+]);
+eq('manquées : taff seulement les jours de taff', missedKeys((k) => k !== '2026-12-03'), [
+  'Étirements 2026-12-02',
+  'Mails 2026-12-02',
+  'Étirements 2026-12-04',
+]);
+const m2 = dayHistory([...mState.tasks, ...missedRecurring(mState, '2026-12-05')], {}, '2026-12-02');
+eq('manquées : comptées pas faites dans leur jour', [m2.done, m2.tasks.length], [0, 2]);
+eq('manquées : sans id daté, rien n’est deviné', missedRecurring(normalizeState({ recurring: [rec] }), '2026-12-05').length, 0);
 
 // ── Notifications ──
 eq('Paris en hiver (UTC+1)', parisNow(new Date(Date.UTC(2026, 11, 3, 6, 30))), { key: '2026-12-03', hour: 7 });

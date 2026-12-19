@@ -78,6 +78,7 @@ import {
   makeRecurring,
   ensureRecurring,
   unlinkRecurring,
+  missedRecurring,
   MAX_MUST,
   areaOf,
   groupOf,
@@ -161,6 +162,20 @@ export default function TodayBoard({ onOpenTab }) {
     dayActivities(tomorrowDate, weekPlannerDayKey(tomorrowDate), { ...calendar, weekData: weekTomorrow }),
   );
   const workOn = (key) => (key === todayKey ? workToday : key === tomorrowKey ? workTomorrow : null);
+
+  // Historique : les récurrentes manquées des jours passés (non posées ou effacées).
+  // Jour de taff d'un jour passé : la semaine en cours est connue, les précédentes
+  // seulement par les événements récurrents de type Travail.
+  const pastTasks = useMemo(() => {
+    const weekNow = plannerWeekKey(todayDate);
+    const workDay = (key) => {
+      const d = parseDateKey(key);
+      const weekData = plannerWeekKey(d) === weekNow ? weekToday : [];
+      return Boolean(workWindow(dayActivities(d, weekPlannerDayKey(d), { ...calendar, weekData })));
+    };
+    return [...tasks, ...missedRecurring(state, todayKey, workDay)];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tasks, recurring, state.recurringGen, todayKey, weekToday, calRecurring, calExceptions, calOverrides]);
 
   // Chaque jour : ménage des vieilles tâches et pose des tâches récurrentes du jour
   // (celles du taff seulement si la Semaine a du taff ce jour-là).
@@ -784,7 +799,7 @@ export default function TodayBoard({ onOpenTab }) {
           </ul>
         </Fold>
       )}
-      {!isTomorrow && <PastDays tasks={tasks} reviews={reviews} todayKey={todayKey} onMoveDone={moveDone} />}
+      {!isTomorrow && <PastDays tasks={pastTasks} reviews={reviews} todayKey={todayKey} onMoveDone={moveDone} />}
       </div>
 
       <section className="td-review-cta">

@@ -527,6 +527,49 @@ export const pastDays = (tasks, reviews, todayKey) =>
     .sort()
     .reverse();
 
+// Récurrentes manquées : jusqu'au 19 décembre 2026, une récurrente non faite était
+// effacée le lendemain, et elle n'est posée que les jours où l'appli s'ouvre. Pour
+// l'historique, on la reconstitue d'après son modèle : un jour prévu, après celui de sa
+// création, sans tâche de ce modèle ce jour-là, elle compte « pas faite ». Les jours
+// dont recurringGen garde la trace (7 derniers), seul ce qui a été posé compte. Une
+// récurrente taff ne compte que les jours de taff (isWorkDay, d'après la Semaine).
+const createdKey = (r) => {
+  const ts = Number(/^rec_(\d{12,})_/.exec(String(r?.id ?? ''))?.[1]);
+  return ts > 0 ? dateKey(new Date(ts)) : null;
+};
+
+export function missedRecurring(state, todayKey, isWorkDay = () => true) {
+  const taken = new Set(state.tasks.filter((t) => t.recurringId && t.date).map((t) => `${t.recurringId}|${t.date}`));
+  const out = [];
+  for (let i = KEEP_DONE_DAYS; i >= 1; i--) {
+    const key = addDays(todayKey, -i);
+    const wd = weekdayIndex(parseDateKey(key));
+    const gen = state.recurringGen[key];
+    state.recurring.forEach((r) => {
+      const created = createdKey(r);
+      // Le jour de sa création, la tâche d'origine (ou la séance de l'étape d'avant) tient lieu d'occurrence
+      if (taken.has(`${r.id}|${key}`) || (created !== null && key <= created)) return;
+      const due = gen
+        ? gen.includes(r.id)
+        : created !== null && r.days.includes(wd) && (r.area !== 'taff' || isWorkDay(key));
+      if (!due) return;
+      out.push({
+        id: `missed_${r.id}_${key}`,
+        text: r.text,
+        area: r.area,
+        priority: r.priority,
+        date: key,
+        done: false,
+        boss: false,
+        postponed: 0,
+        recurringId: r.id,
+        missed: true,
+      });
+    });
+  }
+  return out;
+}
+
 const GROUP_ORDER = ['must', 'should', 'could'];
 export function dayHistory(tasks, reviews, key) {
   const list = tasks

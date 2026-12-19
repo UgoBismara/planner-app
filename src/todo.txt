@@ -93,7 +93,8 @@ Aujourd’hui :
 - Objectifs dans la todo : pas encore de changement de jour, faits ou non (passer par la Semaine)
 - Récap de la semaine des bilans (boss vaincus, taux moyen, tâches reportées en boucle)
 - [x] Récurrentes dans les jours précédents, faites ou non (gardées 60 jours ; les non faites ne passent pas dans « Restées d’avant »)
-- Jours précédents : une récurrente n’y figure que si l’appli a été ouverte ce jour-là (c’est l’ouverture qui la pose)
+- [x] Jours précédents : récurrentes reconstituées d’après leur modèle pour les jours sans trace (appli pas ouverte, ou effacées avant le 19 déc.)
+- Récurrentes reconstituées : jours de taff des semaines passées devinés par les seuls événements Travail récurrents ; un modèle supprimé ou dont les jours ont changé ne refait pas son passé
 - Étapes sans limite de profondeur, renommage, glisser-déposer entre voisines, récurrentes qui gardent leurs étapes : tester le glisser au doigt sur l’iPhone ; on ne peut pas encore déplacer une étape sous un autre parent
 - Taff d’après la Semaine (événements de type Travail) : un jour férié ou de congé doit être retiré dans la Semaine (supprimer l’occurrence du récurrent), sinon il reste un jour de taff
 - « Pour… » (ce qu’une tâche apporte) : le voir aussi au bilan du soir et dans les jours précédents, seulement si Ugo s’en sert
