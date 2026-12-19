@@ -31,6 +31,7 @@ import {
   stepProgress,
   makeRecurring,
   ensureRecurring,
+  unlinkRecurring,
   normalizeState,
   hasRoom,
   fitPriority,
@@ -223,7 +224,14 @@ eq('pas deux fois', ensureRecurring(st, '2026-12-02'), st);
 const removed = { ...st, tasks: [] };
 eq('supprimée, ne revient pas le même jour', ensureRecurring(removed, '2026-12-02').tasks.length, 0);
 eq('pas le jeudi', ensureRecurring(st, '2026-12-03').tasks.length, 1);
-eq('non faite : ni en retard ni gardée', [overdueTasks(st.tasks, '2026-12-03').length, pruneTasks(st.tasks, '2026-12-03').length], [0, 0]);
+eq('non faite : pas en retard, gardée pour l’historique', [overdueTasks(st.tasks, '2026-12-03').length, pruneTasks(st.tasks, '2026-12-03').length], [0, 1]);
+eq('non faite : comptée « pas faite » dans son jour', [dayHistory(st.tasks, {}, '2026-12-02').done, dayHistory(st.tasks, {}, '2026-12-02').tasks.length], [0, 1]);
+eq('non faite : partie au bout de 60 jours', pruneTasks(st.tasks, addDays('2026-12-02', 61)).length, 0);
+const recToday = { ...makeTask({ text: 'Mails', date: '2026-12-03' }), id: 'm2', recurringId: 'r1' };
+const recDone = { ...makeTask({ text: 'Mails', date: '2026-12-01' }), id: 'm0', recurringId: 'r1', done: true };
+const unlinked = unlinkRecurring([...st.tasks, recToday, recDone], ['r1'], '2026-12-03');
+eq('modèle supprimé : seule la manquée garde son lien', unlinked.map((t) => t.recurringId), ['r1', null, null]);
+eq('modèle supprimé : la manquée ne passe pas en retard', overdueTasks(unlinked, '2026-12-03').length, 0);
 
 // ── Notifications ──
 eq('Paris en hiver (UTC+1)', parisNow(new Date(Date.UTC(2026, 11, 3, 6, 30))), { key: '2026-12-03', hour: 7 });

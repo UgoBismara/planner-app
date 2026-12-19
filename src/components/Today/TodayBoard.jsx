@@ -77,6 +77,7 @@ import {
   toggleStep,
   makeRecurring,
   ensureRecurring,
+  unlinkRecurring,
   MAX_MUST,
   areaOf,
   groupOf,
@@ -485,7 +486,7 @@ export default function TodayBoard({ onOpenTab }) {
     update((s) => ({
       ...s,
       recurring: s.recurring.filter((r) => r.id !== id),
-      tasks: s.tasks.map((t) => (t.recurringId === id ? { ...t, recurringId: null } : t)),
+      tasks: unlinkRecurring(s.tasks, [id], todayKey),
     }));
 
   // repeat : 'daily', 'weekdays' ou 'weekly' pour une tâche qui revient
@@ -1191,6 +1192,7 @@ function PastDays({ tasks, reviews, todayKey, onMoveDone }) {
                 ) : (
                   <span className="td-mini-text">{t.text}</span>
                 )}
+                {t.recurringId && <Repeat size={12} className="td-rec-icon" aria-label="récurrente" />}
                 {t.boss && <Swords size={13} className="td-past-boss" aria-label="boss" />}
               </div>
               {openId === t.id && t.done && (

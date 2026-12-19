@@ -4,7 +4,7 @@
 // on coche déjà, cet onglet sert à voir les exercices et à changer d'étape.
 // Logique pure (pas de React) : npm run check:renfo.
 
-import { ALL_DAYS, makeRecurring, makeStep, normalizeState } from './today.js';
+import { ALL_DAYS, isMissedRecurring, makeRecurring, makeStep, normalizeState, unlinkRecurring } from './today.js';
 
 // video : identifiant YouTube, chaîne, en anglais ou non. Les quatre d'Aspetar (hôpital
 // de médecine du sport du Qatar) viennent de sa série sur le protocole ischio.
@@ -318,9 +318,15 @@ export function withRenfoStage(raw, stageId, todayKey) {
   return {
     ...state,
     recurring: [...state.recurring.filter((r) => !isRenfoRecurring(r)), ...created],
-    tasks: state.tasks
-      .filter((t) => !(oldIds.includes(t.recurringId) && !t.done))
-      .map((t) => (oldIds.includes(t.recurringId) ? { ...t, recurringId: null } : t)),
+    // Les séances non faites de l'étape quittée s'en vont, sauf celles des jours passés,
+    // gardées pour l'historique
+    tasks: unlinkRecurring(
+      state.tasks.filter(
+        (t) => !(oldIds.includes(t.recurringId) && !t.done && !isMissedRecurring(t, todayKey)),
+      ),
+      oldIds,
+      todayKey,
+    ),
     recurringGen: { ...state.recurringGen, [todayKey]: [...genToday, ...skipToday] },
   };
 }

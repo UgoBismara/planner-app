@@ -261,12 +261,24 @@ export const moveDoneTask = (state, id, date) => {
   return { ...state, tasks: state.tasks.map((t) => (t.id === id ? { ...t, date, boss, rank: null } : t)) };
 };
 
+// Les tâches faites et les récurrentes, faites ou non, restent KEEP_DONE_DAYS jours pour
+// l'historique des jours passés. Une autre tâche non faite garde sa date tant qu'on ne
+// l'a pas traitée (« Restées d'avant »).
 export const pruneTasks = (tasks, todayKey) => {
   const limit = addDays(todayKey, -KEEP_DONE_DAYS);
-  return tasks.filter(
-    (t) => (!t.done || !t.date || t.date >= limit) && !(t.recurringId && !t.done && t.date && t.date < todayKey),
-  );
+  return tasks.filter((t) => (!t.done && !t.recurringId) || !t.date || t.date >= limit);
 };
+
+// Récurrente d'un jour passé restée non faite : elle compte « pas faite » dans
+// l'historique de ce jour, sans passer dans « Restées d'avant » (elle revient à son
+// prochain jour).
+export const isMissedRecurring = (t, todayKey) =>
+  Boolean(t.recurringId) && !t.done && Boolean(t.date) && t.date < todayKey;
+
+// Détache les tâches des modèles récurrents `ids` qu'on supprime. Les récurrentes
+// manquées gardent leur lien : sans lui, elles deviendraient des tâches en retard.
+export const unlinkRecurring = (tasks, ids, todayKey) =>
+  tasks.map((t) => (ids.includes(t.recurringId) && !isMissedRecurring(t, todayKey) ? { ...t, recurringId: null } : t));
 
 // ── Étapes d'une tâche ───────────────────────────────────────────
 // Une tâche se découpe en étapes, une étape en sous-étapes, et ainsi de suite sans

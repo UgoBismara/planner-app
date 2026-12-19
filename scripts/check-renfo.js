@@ -107,6 +107,11 @@ expect(!s2.tasks.some((t) => t.id === 'task_rec_legacy_2026-12-14'), 'la séance
 expect(s2.tasks.find((t) => t.id === 'task_rec_legacy_2026-12-13')?.recurringId === null, 'la séance faite doit rester, détachée');
 expect(s2.tasks.some((t) => t.id === 'libre') && s2.tasks.some((t) => t.id === 'task_rec_other_2026-12-14'), 'des tâches hors programme ont disparu');
 
+// Séance manquée un jour passé : elle reste pour l'historique, liée (donc pas en retard)
+const missed = { id: 'task_rec_legacy_2026-12-12', text: legacy.text, date: '2026-12-12', done: false, recurringId: 'rec_legacy' };
+const s2c = withRenfoStage(normalizeState({ ...base, tasks: [...base.tasks, missed] }), 2, MONDAY);
+expect(s2c.tasks.find((t) => t.id === missed.id)?.recurringId === 'rec_legacy', 'la séance manquée d’un jour passé doit rester, liée');
+
 // Lundi : séance + Extender arrivent dès aujourd'hui ; mardi : seulement l'Extender
 const monday = ensureRecurring(s2, MONDAY).tasks.filter((t) => t.date === MONDAY && renfo2.some((r) => r.id === t.recurringId));
 expect(monday.length === 2, `lundi : 2 tâches du programme attendues, ${monday.length} posées`);
