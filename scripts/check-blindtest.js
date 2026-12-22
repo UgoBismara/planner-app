@@ -32,7 +32,8 @@ import {
   withSession,
 } from '../src/data/blindtest.js';
 import { answerGapMs, checkStart, conduct, liveView, STALE_MS } from '../src/data/blindConductor.js';
-import { frenchVoices, voiceScore } from '../src/data/blindVoice.js';
+import ttsHandler, { MAX_TEXT } from '../api/tts.js';
+import { MAX_SPEECH, speechUrl } from '../src/data/blindVoice.js';
 
 const errors = [];
 const check = (cond, message) => {
@@ -201,26 +202,6 @@ check(spokenAnswer({ name: 'Validée', artists: ['Booba'] }, 0) === 'C’était 
 check(spokenAnswer({ name: 'X (Remix)', artists: ['A'] }, 1) === 'Tu écoutais X, de A.', `annonce variée : deuxième (${spokenAnswer({ name: 'X (Remix)', artists: ['A'] }, 1)})`);
 check(spokenAnswer({ name: 'X', artists: [] }, -1).endsWith(' X.'), 'annonce variée : numéro négatif, sans artiste');
 
-// ── Choix de la voix ──
-const voices = [
-  { name: 'Samantha', lang: 'en-US', localService: true },
-  { name: 'Grandma (French (France))', lang: 'fr-FR', localService: true },
-  { name: 'Thomas', lang: 'fr-FR', localService: true },
-  { name: 'Amélie', lang: 'fr-CA', localService: true },
-  { name: 'Audrey (Enhanced)', lang: 'fr-FR', localService: true },
-  { name: 'Google français', lang: 'fr-FR', localService: false },
-  { name: 'Marie (Premium)', lang: 'fr-FR', localService: true },
-  { name: 'Microsoft Denise Online (Natural) - French (France)', lang: 'fr-FR', localService: false },
-];
-const ranked = frenchVoices(voices).map((v) => v.name);
-check(!ranked.includes('Samantha'), 'voix : seulement en français');
-check(ranked[0] === 'Marie (Premium)', `voix : premium d’abord (${ranked.join(', ')})`);
-check(ranked.indexOf('Audrey (Enhanced)') < ranked.indexOf('Thomas'), 'voix : améliorée avant standard');
-check(ranked.indexOf('Google français') < ranked.indexOf('Thomas'), 'voix : Google avant standard');
-check(ranked.indexOf('Thomas') < ranked.indexOf('Amélie'), 'voix : France avant Canada');
-check(ranked.at(-1).startsWith('Grandma'), 'voix : voix gadget en dernier');
-check(voiceScore({ name: 'x', lang: 'de-DE' }) < 0, 'voix : autre langue écartée');
-
 // ── Partie menée par le serveur ──
 const URI_A = 'spotify:track:' + 'a'.repeat(22);
 const URI_B = 'spotify:track:' + 'b'.repeat(22);
@@ -372,6 +353,57 @@ check(liveView(live, base.gameAt, at + 1000).phase === 'listen', 'suivi : extrai
 check(liveView(live, base.gameAt, at + STALE_MS + 1).reason === 'lost', 'suivi : serveur muet');
 check(liveView({ ...live, phase: 'ended' }, base.gameAt, at + STALE_MS * 10).phase === 'ended', 'suivi : fin jamais périmée');
 check(liveView(live, 'autre partie', at) === null && liveView(null, base.gameAt, at) === null, 'suivi : autre partie ignorée');
+
+// ── Voix (fichier son fabriqué par api/tts.js) ──
+check(MAX_SPEECH === MAX_TEXT, 'voix : même limite côté page et côté serveur');
+check(speechUrl(' C’était X, de Y. ') === `/api/tts?t=${encodeURIComponent('C’était X, de Y.')}`, 'voix : adresse du son');
+check(decodeURIComponent(speechUrl('x'.repeat(500)).split('t=')[1]).length === MAX_SPEECH, 'voix : texte trop long coupé (page)');
+{
+  const realFetch = globalThis.fetch;
+  const realError = console.error;
+  const calls = [];
+  let google = () => new Response(new Uint8Array([0xff, 0xf3, 1, 2]), { status: 200 });
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    return google();
+  };
+  console.error = () => {};
+  const call = async (query, headers = {}, method = 'GET') => {
+    const out = { status: 0, headers: {}, body: null };
+    const res = {
+      status(c) {
+        out.status = c;
+        return this;
+      },
+      setHeader(k, v) {
+        out.headers[k.toLowerCase()] = v;
+      },
+      send(b) {
+        out.body = b;
+        return this;
+      },
+    };
+    await ttsHandler({ method, query, headers }, res);
+    return out;
+  };
+  try {
+    const sent = await call({ t: 'C’était X.' }, { 'sec-fetch-site': 'same-origin' });
+    check(sent.status === 200 && sent.headers['content-type'] === 'audio/mpeg' && sent.body?.length === 4, `voix : son renvoyé (${sent.status})`);
+    check(/s-maxage/.test(sent.headers['cache-control'] ?? ''), 'voix : gardée en cache par Vercel');
+    check(calls[0]?.includes('tl=fr') && calls[0].includes(encodeURIComponent('C’était X.')), 'voix : texte transmis à Google');
+    check((await call({ t: 'x' }, { 'sec-fetch-site': 'cross-site' })).status === 403, 'voix : autre site refusé');
+    check((await call({ t: '  ' })).status === 400, 'voix : sans texte refusé');
+    check((await call({ t: 'x' }, {}, 'POST')).status === 405, 'voix : POST refusé');
+    calls.length = 0;
+    await call({ t: 'y'.repeat(500) });
+    check(decodeURIComponent(calls[0]?.split('q=')[1] ?? '').length === MAX_TEXT, 'voix : texte trop long coupé (serveur)');
+    google = () => new Response('', { status: 429 });
+    check((await call({ t: 'x' })).status === 502, 'voix : Google indisponible');
+  } finally {
+    globalThis.fetch = realFetch;
+    console.error = realError;
+  }
+}
 
 // ── Données stockées abîmées ──
 const n = normalizeBlindtest({ sessions: 'x', recent: null, game: { tracks: 'x' } });

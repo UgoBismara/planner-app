@@ -50,14 +50,12 @@ import { ACTIVE, liveView } from '../../data/blindConductor';
 import { newRunId, reportVoice, requestStop, startRemote, watchLive } from '../../data/blindRemote';
 import {
   keepScreenOn,
-  listVoices,
-  playBeep,
-  readVoicePref,
+  preloadSpeech,
+  primeVoice,
   releaseScreen,
-  saveVoicePref,
+  say,
   setVoiceEnabled,
-  speak,
-  speechIdle,
+  stopVoice,
   voiceEnabled,
 } from '../../data/blindVoice';
 import { currentEndpoint, pushSupport, subscribePush } from '../../data/pushClient';
@@ -192,34 +190,18 @@ export default function BlindTestBoard() {
 
 const VOICE_SAMPLE = { name: 'Alors on danse', artists: ['Stromae'] };
 
-// La voix qui dit les réponses, choisie pour cet appareil (les voix diffèrent d'un appareil
-// à l'autre) ; par défaut la plus naturelle (voir voiceScore)
+// La voix qui dit les réponses : un fichier son joué par-dessus la musique (blindVoice.js)
 function VoicePicker() {
-  const [voices, setVoices] = useState(listVoices);
-  const [pref, setPref] = useState(() => readVoicePref() ?? '');
-  const [status, setStatus] = useState(null); // trying, speaking, done, silent, beep, beep-blocked
+  const [status, setStatus] = useState(null); // loading, speaking, done, failed
   const [on, setOn] = useState(voiceEnabled);
-  useEffect(() => {
-    const synth = window.speechSynthesis;
-    if (!synth?.addEventListener) return undefined;
-    const sync = () => setVoices(listVoices());
-    synth.addEventListener('voiceschanged', sync);
-    return () => synth.removeEventListener?.('voiceschanged', sync);
-  }, []);
-  if (!window.speechSynthesis) return <p>Ce navigateur ne sait pas parler : la réponse s’affichera seulement.</p>;
 
   const listen = () => {
-    setStatus('trying');
-    speak(spokenAnswer(VOICE_SAMPLE, 0), { onStart: () => setStatus('speaking') }).then((spoke) =>
-      setStatus(spoke ? 'done' : 'silent'),
+    primeVoice(); // dans le toucher : l'iPhone ne joue un son qu'après un geste
+    setStatus('loading');
+    say(spokenAnswer(VOICE_SAMPLE, 0), { onStart: () => setStatus('speaking') }).then((ok) =>
+      setStatus(ok ? 'done' : 'failed'),
     );
   };
-  const choose = (uri) => {
-    saveVoicePref(uri);
-    setPref(uri);
-    listen(); // dans le toucher : l'iPhone ne parle qu'après un geste
-  };
-  const chosen = voices.some((v) => v.voiceURI === pref) ? pref : '';
 
   return (
     <>
@@ -234,39 +216,18 @@ function VoicePicker() {
         />
         Dire les réponses à voix haute
       </label>
-      <div className="bt-voice">
-        <label className="bt-field">
-          <span>Voix des réponses</span>
-          <select value={chosen} onChange={(e) => choose(e.target.value)}>
-            <option value="">Automatique{voices[0] ? ` (${voices[0].name})` : ''}</option>
-            {voices.map((v) => (
-              <option key={v.voiceURI} value={v.voiceURI}>
-                {v.name} · {v.lang}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button type="button" className="bt-btn" onClick={listen}>
-          <Play size={16} aria-hidden="true" />
-          Écouter
-        </button>
-      </div>
       <div className="bt-actions">
         <button
           type="button"
-          className="bt-link"
-          onClick={async () => setStatus((await playBeep()) ? 'beep' : 'beep-blocked')}
+          className="bt-btn"
+          onClick={listen}
+          disabled={status === 'loading' || status === 'speaking'}
         >
-          Tester le son (bip)
+          <Play size={16} aria-hidden="true" />
+          Écouter la voix
         </button>
       </div>
-      {status === 'beep' && (
-        <p className="bt-hint small">
-          Bip entendu mais pas la voix ? C’est la voix de l’iPhone qui ne passe pas dans le planner. Rien entendu du tout ?
-          Le son du planner est coupé (mode silencieux, volume).
-        </p>
-      )}
-      {status === 'beep-blocked' && <p className="bt-msg error">Le navigateur a refusé de jouer le bip.</p>}
+      {status === 'loading' && <p className="bt-hint small">Chargement de la voix…</p>}
       {status === 'speaking' && <p className="bt-hint small">La voix parle…</p>}
       {status === 'done' && (
         <p className="bt-hint small">
@@ -274,17 +235,9 @@ function VoicePicker() {
           désactive-le, et monte le volume.
         </p>
       )}
-      {status === 'silent' && (
-        <p className="bt-msg error">
-          La voix n’a pas démarré sur cet appareil. Choisis « Automatique » ou une autre voix, ou ferme le planner et
-          rouvre-le.
-        </p>
+      {status === 'failed' && (
+        <p className="bt-msg error">La voix n’a pas pu être jouée. Vérifie la connexion, puis réessaie.</p>
       )}
-      <p className="bt-hint small">
-        Sur l’iPhone, des voix plus naturelles se téléchargent dans Réglages › Accessibilité › Contenu énoncé › Voix ›
-        Français : prends-en une « améliorée » ou « premium », puis rouvre le planner. Si elle n’apparaît pas ici, c’est
-        que Safari ne la propose pas aux pages web.
-      </p>
     </>
   );
 }
@@ -483,8 +436,11 @@ function Prepare({ data, update, result, onDismissResult, onStart }) {
   };
 
   const start = async () => {
-    // Dans le toucher : sur l'iPhone, la voix ne parle qu'après un geste
-    if (voiceEnabled()) speak('C’est parti !');
+    // Dans le toucher : sur l'iPhone, le planner ne joue un son qu'après un geste
+    if (voiceEnabled()) {
+      primeVoice();
+      say('C’est parti !');
+    }
     keepScreenOn();
     setBusy(true);
     setError(null);
@@ -496,7 +452,7 @@ function Prepare({ data, update, result, onDismissResult, onStart }) {
       update((d) => ({ ...d, game: newGame(sourceMissing ? POPULAR : source, tracks) }));
       onStart();
     } catch (e) {
-      window.speechSynthesis?.cancel();
+      stopVoice();
       releaseScreen();
       setError(errorText(e));
       setBusy(false);
@@ -647,6 +603,11 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
     const visible = document.visibilityState === 'visible';
     if (view.phase === 'starting' || view.phase === 'listen') {
       setPhase(view.phase);
+      // La réponse se charge pendant l'extrait, pour partir dès la fin
+      const coming = game.tracks[view.index];
+      if (view.phase === 'listen' && coming && visible && voiceEnabled()) {
+        preloadSpeech(spokenAnswer(coming, view.index)).catch(() => {});
+      }
       // Rattrape un extrait déjà commencé (planner rouvert en pleine partie)
       const elapsed = view.lengthMs ? Math.min(view.lengthMs, Math.max(0, Date.now() - view.at)) : 0;
       setStep({ index: view.index, lengthMs: view.lengthMs, at: view.at, elapsed });
@@ -658,8 +619,8 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
       const track = game.tracks[view.index];
       if (track && fresh && visible && spokenRef.current !== key) {
         spokenRef.current = key;
-        const info = { runId: view.runId, index: view.index, session: navigator.audioSession?.type ?? null };
-        if (voiceEnabled()) speak(spokenAnswer(track, view.index)).then((ok) => reportVoice({ ...info, ok }));
+        const info = { runId: view.runId, index: view.index, session: navigator.audioSession?.type ?? null, via: 'audio' };
+        if (voiceEnabled()) say(spokenAnswer(track, view.index)).then((ok) => reportVoice({ ...info, ok }));
         else reportVoice({ ...info, off: true });
       }
     } else if (view.phase === 'paused') {
@@ -673,7 +634,7 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
       }
     } else if (view.phase === 'ended') {
       releaseScreen();
-      if (fresh && visible && voiceEnabled()) speak('Fin du blind test. Bravo !');
+      if (fresh && visible && voiceEnabled()) say('Fin du blind test. Bravo !');
       finish();
     }
   };
@@ -700,7 +661,6 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
 
   // Lance les extraits à partir de fromIndex sur l'appareil où Spotify est ouvert
   const begin = async (fromIndex) => {
-    await speechIdle();
     try {
       const target = await findDevice();
       if (!aliveRef.current) return;
@@ -734,7 +694,10 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
   }, []);
 
   const resume = () => {
-    if (voiceEnabled()) speak(game.played ? 'On reprend.' : 'C’est parti !'); // dans le toucher (iPhone)
+    if (voiceEnabled()) {
+      primeVoice(); // dans le toucher (iPhone)
+      say(game.played ? 'On reprend.' : 'C’est parti !');
+    }
     keepScreenOn();
     setMessage(null);
     setPhase('starting');
@@ -748,7 +711,7 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
     pausePlayback(deviceRef.current)
       .catch(() => deviceRef.current && pausePlayback(null))
       .catch(() => {});
-    window.speechSynthesis?.cancel();
+    stopVoice();
     releaseScreen();
   };
 
