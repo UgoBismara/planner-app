@@ -81,7 +81,8 @@ Blind test (Spotify, à écouter en courant, 22 déc.) : extraits de 10 à 15 s 
 - Tester la connexion depuis l’appli installée sur l’iPhone : le relais par Firestore (planner/spotify_relay_…) n’a été vérifié qu’avec un faux Spotify, côté page de retour
 - Tester une vraie partie sur l’iPhone : Spotify en arrière-plan qui redémarre après chaque pause, voix française et volume de l’annonce, écran qui reste allumé (Wake Lock dans l’appli installée), délai réel entre la commande et le son
 - Si l’écran gardé allumé gêne (poche, batterie) : variante avec les extraits de 30 s de Deezer joués par la page elle-même, d’un seul tenant, écran éteint
-- Musique par thème (rap FR, années 2000…) via la recherche de Spotify (10 résultats au plus par appel depuis février 2026)
+- « Playlists les plus écoutées » (source par défaut) : vérifier sur le vrai Spotify que la recherche renvoie des playlists publiques lisibles et des titres connus (les playlists de Spotify lui-même sont fermées aux applis Personal ; sinon secours par les titres les plus écoutés d’années tirées au sort)
+- Choisir un thème (rap FR, années 2000…) au lieu du mélange : les recherches existent déjà dans PLAYLIST_QUERIES
 - npm run check:blindtest avant de livrer une modification du tirage, des extraits ou du score
 
 Maths :

@@ -11,7 +11,15 @@
 // sert à rien sans le vérificateur, resté dans l'appli : c'est le principe de PKCE.
 import { deleteDoc, doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
-import { entryTrack, shuffle } from './blindtest';
+import {
+  PLAYLIST_QUERIES,
+  catalogQueries,
+  entryTrack,
+  pickPlaylists,
+  randomPageOffset,
+  shuffle,
+  toTrack,
+} from './blindtest';
 
 export const AUTH_KEY = 'spotify_auth';
 export const PKCE_KEY = 'spotify_pkce'; // lu aussi par public/spotify-callback.html
@@ -258,9 +266,48 @@ export async function getMyPlaylists() {
   return out;
 }
 
+const searchPath = (q, type, offset = 0) =>
+  `/search?${new URLSearchParams({ q, type, limit: '10', offset: String(offset), market: 'from_token' })}`;
+
+// Lance des appels en parallèle et garde ceux qui répondent (une playlist fermée ou une
+// recherche vide ne fait pas échouer la partie)
+async function settled(calls) {
+  const results = await Promise.allSettled(calls);
+  return {
+    values: results.filter((r) => r.status === 'fulfilled').map((r) => r.value),
+    error: results.find((r) => r.status === 'rejected')?.reason ?? null,
+  };
+}
+
+// « Playlists les plus écoutées » : les premières playlists publiques de quelques recherches
+// tirées au sort, et une page de titres au hasard dans chacune (voir PLAYLIST_QUERIES)
+async function fetchPopularPool(rand = Math.random) {
+  const queries = shuffle(PLAYLIST_QUERIES, rand).slice(0, 6);
+  const searches = await settled(queries.map((q) => api(searchPath(q, 'playlist'))));
+  const lists = pickPlaylists(
+    searches.values.map((r) => r?.playlists?.items ?? []),
+    6,
+    rand,
+  );
+  const pages = await settled(
+    lists.map((p) =>
+      api(`/playlists/${encodeURIComponent(p.id)}/items?limit=50&offset=${randomPageOffset(p.total, rand)}&market=from_token`),
+    ),
+  );
+  let pool = pages.values.flatMap((pg) => (pg?.items ?? []).map(entryTrack)).filter(Boolean);
+  // Playlists illisibles : les titres les plus écoutés d'années tirées au sort
+  if (pool.length < 30) {
+    const tracks = await settled(catalogQueries(rand).map(({ q, offset }) => api(searchPath(q, 'track', offset))));
+    pool = pool.concat(tracks.values.flatMap((r) => (r?.tracks?.items ?? []).map(toTrack)).filter(Boolean));
+  }
+  if (!pool.length) throw pages.error ?? searches.error ?? new SpotifyError(0, 'Spotify n’a renvoyé aucun titre. Réessaie.');
+  return pool;
+}
+
 // Titres d'une source, au plus maxPages pages de 50 prises au hasard (une grosse
 // bibliothèque ne coûte pas des dizaines d'appels)
 export async function fetchPool(source, { maxPages = 8 } = {}) {
+  if (source.type === 'popular') return fetchPopularPool();
   const PAGE = 50;
   const base = source.type === 'liked' ? '/me/tracks' : `/playlists/${encodeURIComponent(source.id)}/items`;
   const page = (offset) => api(`${base}?limit=${PAGE}&offset=${offset}&market=from_token`);

@@ -7,8 +7,11 @@ import {
   EXCERPT_MIN_MS,
   FOUND,
   MISSED,
+  PLAYLIST_QUERIES,
+  POPULAR,
   answerText,
   bestSession,
+  catalogQueries,
   drawTracks,
   entryTrack,
   excerptPlan,
@@ -17,7 +20,10 @@ import {
   isNewRecord,
   newGame,
   normalizeBlindtest,
+  pickPlaylists,
+  randomPageOffset,
   scoreLine,
+  sourceName,
   spokenTitle,
   tally,
   toTrack,
@@ -121,6 +127,41 @@ check(spokenTitle('(Intro)') === '(Intro)', 'annonce : titre vidé');
 check(answerText({ name: 'Validée', artists: ['Booba'] }) === 'C’était Validée, de Booba.', `annonce : ${answerText({ name: 'Validée', artists: ['Booba'] })}`);
 check(answerText({ name: 'X', artists: ['A', 'B', 'C'] }) === 'C’était X, de A et B.', 'annonce : deux artistes au plus');
 check(answerText({ name: 'X', artists: [] }) === 'C’était X.', 'annonce : sans artiste');
+
+// ── Playlists les plus écoutées ──
+const pl = (id, total, owner = 'quelqu1') => ({ id, name: id, owner: { id: owner }, items: { total } });
+const results = [
+  [pl('spot1', 50, 'spotify'), pl('a1', 100), pl('a2', 10), pl('a3', 80), pl('a4', 200), pl('a5', 300)],
+  [null, pl('a1', 100), pl('b1', 60), { id: 'old', owner: { id: 'x' }, tracks: { total: 40 } }],
+  [],
+];
+for (let seed = 1; seed <= 20; seed++) {
+  const picked = pickPlaylists(results, 6, seeded(seed));
+  const ids = picked.map((p) => p.id).sort().join();
+  check(ids === 'a1,a3,a4,b1,old', `playlists retenues (${ids}) : 3 premières valables par recherche, sans Spotify ni doublon ni playlist courte`);
+}
+check(pickPlaylists(results, 2, seeded(4)).length === 2, 'playlists : nombre demandé');
+check(pickPlaylists([[null], undefined], 6).length === 0, 'playlists : recherches vides');
+check(new Set(PLAYLIST_QUERIES).size === PLAYLIST_QUERIES.length && PLAYLIST_QUERIES.length >= 6, 'recherches de playlists');
+for (let seed = 1; seed <= 50; seed++) {
+  for (const total of [20, 49, 50, 51, 120, 1000]) {
+    const o = randomPageOffset(total, seeded(seed));
+    check(o % 50 === 0 && o >= 0 && o < total, `page au hasard : décalage ${o} pour ${total} titres`);
+  }
+}
+for (let seed = 1; seed <= 50; seed++) {
+  const qs = catalogQueries(seeded(seed), 2026);
+  check(qs.length === 12, 'recherches de secours : nombre');
+  for (const { q, offset } of qs) {
+    const years = [...q.matchAll(/\d{4}/g)].map((m) => Number(m[0]));
+    check(years.length > 0 && years.every((y) => y >= 1960 && y <= 2026), `recherche de secours hors des années : ${q}`);
+    check(/^(year:\d{4}|genre:"[a-z ]+" year:\d{4}-\d{4})$/.test(q), `recherche de secours mal formée : ${q}`);
+    check(offset % 10 === 0 && offset >= 0 && offset <= 30, `recherche de secours : décalage ${offset}`);
+  }
+  check(qs.some((x) => x.q.startsWith('genre:')), 'recherches de secours : de la musique française');
+}
+check(sourceName(POPULAR) === 'Playlists les plus écoutées' && sourceName({ type: 'liked' }) === 'Titres likés', 'noms des sources');
+check(sourceName({ type: 'playlist', name: 'Rap FR' }) === 'Rap FR', 'nom d’une playlist');
 
 // ── Score et record ──
 const tracks = pool.slice(0, 6);

@@ -53,6 +53,98 @@ export const newGame = (source, tracks, at = new Date().toISOString()) => ({
 
 export const isClientId = (s) => /^[0-9a-f]{32}$/i.test(String(s ?? '').trim());
 
+// ── « Playlists les plus écoutées » ──────────────────────────────
+// Les playlists de Spotify lui-même (Top 50, Today's Top Hits…) sont fermées aux applis
+// « Personal » : on prend les playlists publiques les mieux classées de la recherche, faites
+// par des utilisateurs. À chaque partie, quelques recherches tirées au sort.
+export const POPULAR = { type: 'popular' };
+export const PLAYLIST_QUERIES = [
+  'top hits',
+  'hits du moment',
+  'top france',
+  'tubes',
+  'rap fr',
+  'rap français',
+  'hits 2000',
+  'hits années 80',
+  'hits années 90',
+  'hits 2010',
+  'pop hits',
+  'classiques',
+  'soirée',
+  'chansons françaises',
+];
+const SPOTIFY_OWNER = 'spotify';
+
+// Garde les perQuery premières playlists de chaque recherche (les plus populaires), sans
+// celles de Spotify ni les trop courtes, puis en tire count au hasard
+export function pickPlaylists(resultsPerQuery, count = 6, rand = Math.random, perQuery = 3) {
+  const seen = new Set();
+  const kept = [];
+  for (const items of resultsPerQuery) {
+    let n = 0;
+    for (const p of items ?? []) {
+      if (n >= perQuery) break;
+      if (!p?.id || seen.has(p.id) || p.owner?.id === SPOTIFY_OWNER) continue;
+      const total = p.items?.total ?? p.tracks?.total ?? 0;
+      if (total < 20) continue;
+      seen.add(p.id);
+      kept.push({ id: p.id, name: p.name ?? '', total });
+      n++;
+    }
+  }
+  return shuffle(kept, rand).slice(0, count);
+}
+
+// Une page de 50 titres prise au hasard dans une playlist de total titres
+export const randomPageOffset = (total, rand = Math.random) => Math.floor(rand() * Math.ceil(Math.max(1, total) / 50)) * 50;
+
+// Secours si aucune playlist n'est lisible : les titres les plus écoutés d'années tirées au
+// sort (la recherche classe par popularité), plus de poids sur les dernières décennies, et
+// un tiers de musique française
+const DECADES = [
+  [1960, 4],
+  [1970, 8],
+  [1980, 14],
+  [1990, 16],
+  [2000, 20],
+  [2010, 22],
+  [2020, 16],
+];
+const FRENCH_GENRES = ['rap francais', 'french hip hop', 'pop urbaine', 'variete francaise', 'chanson', 'french pop'];
+
+function weightedDecade(rand) {
+  const sum = DECADES.reduce((s, [, w]) => s + w, 0);
+  let r = rand() * sum;
+  for (const [decade, w] of DECADES) {
+    r -= w;
+    if (r < 0) return decade;
+  }
+  return DECADES[DECADES.length - 1][0];
+}
+
+export function catalogQueries(rand = Math.random, year = new Date().getFullYear(), count = 12) {
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    const decade = weightedDecade(rand);
+    if (i % 3 === 2) {
+      const genre = FRENCH_GENRES[Math.floor(rand() * FRENCH_GENRES.length)];
+      const from = Math.max(decade, 1980);
+      out.push({ q: `genre:"${genre}" year:${from}-${Math.min(from + 9, year)}`, offset: 10 * Math.floor(rand() * 4) });
+    } else {
+      out.push({ q: `year:${Math.min(year, decade + Math.floor(rand() * 10))}`, offset: 10 * Math.floor(rand() * 3) });
+    }
+  }
+  return out;
+}
+
+export const sourceName = (source) =>
+  source?.type === 'popular'
+    ? 'Playlists les plus écoutées'
+    : source?.type === 'liked'
+      ? 'Titres likés'
+      : (source?.name ?? 'Playlist');
+
 // ── Titres reçus de Spotify ──────────────────────────────────────
 
 // Objet « track » de l'API → ce que le jeu garde. Écarte les fichiers locaux, les épisodes
@@ -219,7 +311,7 @@ export function finishSession(game, at = new Date().toISOString()) {
   const { heard, found } = tally(game);
   return {
     at,
-    sourceName: game.source?.type === 'liked' ? 'Titres likés' : (game.source?.name ?? 'Playlist'),
+    sourceName: sourceName(game.source),
     heard,
     found,
     tracks: playedTracks(game).map((t) => ({

@@ -5,6 +5,7 @@ import {
   BLINDTEST_KEY,
   FOUND,
   MAX_ROUNDS,
+  POPULAR,
   bestSession,
   drawTracks,
   emptyBlindtest,
@@ -42,7 +43,7 @@ import { createRunner, keepScreenOn, releaseScreen, speak, speechIdle } from '..
 import './BlindTestBoard.css';
 
 const LIKED = { type: 'liked' };
-const sourceValue = (s) => (s?.type === 'playlist' ? `pl:${s.id}` : 'liked');
+const sourceValue = (s) => (s?.type === 'playlist' ? `pl:${s.id}` : s?.type === 'liked' ? 'liked' : 'popular');
 const dateLabel = (iso) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 const userError = (message) => Object.assign(new Error(message), { userMessage: message });
 const errorText = (e) => e?.userMessage ?? describeError(e);
@@ -291,7 +292,7 @@ function Prepare({ data, update, result, onDismissResult, onStart }) {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const best = bestSession(data.sessions);
-  const source = data.source ?? LIKED;
+  const source = data.source ?? POPULAR;
 
   useEffect(() => {
     let alive = true;
@@ -313,7 +314,8 @@ function Prepare({ data, update, result, onDismissResult, onStart }) {
 
   const pickSource = (value) => {
     const p = choices.find((c) => `pl:${c.id}` === value);
-    update((d) => ({ ...d, source: p ? { type: 'playlist', id: p.id, name: p.name } : LIKED }));
+    const fixed = value === 'liked' ? LIKED : POPULAR;
+    update((d) => ({ ...d, source: p ? { type: 'playlist', id: p.id, name: p.name } : fixed }));
   };
 
   const start = async () => {
@@ -324,10 +326,10 @@ function Prepare({ data, update, result, onDismissResult, onStart }) {
     setError(null);
     onDismissResult();
     try {
-      const pool = await fetchPool(sourceMissing ? LIKED : source);
+      const pool = await fetchPool(sourceMissing ? POPULAR : source);
       if (pool.length < 5) throw userError('Pas assez de titres dans cette musique : il en faut au moins 5.');
       const tracks = drawTracks(pool, MAX_ROUNDS, data.recent);
-      update((d) => ({ ...d, game: newGame(sourceMissing ? LIKED : source, tracks) }));
+      update((d) => ({ ...d, game: newGame(sourceMissing ? POPULAR : source, tracks) }));
       onStart();
     } catch (e) {
       window.speechSynthesis?.cancel();
@@ -357,7 +359,8 @@ function Prepare({ data, update, result, onDismissResult, onStart }) {
 
       <label className="bt-field">
         <span>Musique</span>
-        <select value={sourceMissing ? 'liked' : sourceValue(source)} onChange={(e) => pickSource(e.target.value)} disabled={busy}>
+        <select value={sourceMissing ? 'popular' : sourceValue(source)} onChange={(e) => pickSource(e.target.value)} disabled={busy}>
+          <option value="popular">Playlists les plus écoutées</option>
           <option value="liked">Titres likés</option>
           {choices.map((p) => (
             <option key={p.id} value={`pl:${p.id}`}>
