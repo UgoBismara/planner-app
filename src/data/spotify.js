@@ -272,8 +272,12 @@ export async function getMyPlaylists() {
   return out;
 }
 
+// Marché fixe : « from_token » demande le pays du compte, que Spotify ne donne plus aux
+// applis « Personal » (refus 403 « Insufficient client scope »)
+const MARKET = 'FR';
+
 const searchPath = (q, type, offset = 0) =>
-  `/search?${new URLSearchParams({ q, type, limit: '10', offset: String(offset), market: 'from_token' })}`;
+  `/search?${new URLSearchParams({ q, type, limit: '10', offset: String(offset), market: MARKET })}`;
 
 // Lance des appels en parallèle et garde ceux qui répondent (une playlist fermée ou une
 // recherche vide ne fait pas échouer la partie)
@@ -297,7 +301,7 @@ async function fetchPopularPool(rand = Math.random) {
   );
   const pages = await settled(
     lists.map((p) =>
-      api(`/playlists/${encodeURIComponent(p.id)}/items?limit=50&offset=${randomPageOffset(p.total, rand)}&market=from_token`),
+      api(`/playlists/${encodeURIComponent(p.id)}/items?limit=50&offset=${randomPageOffset(p.total, rand)}&market=${MARKET}`),
     ),
   );
   let pool = pages.values.flatMap((pg) => (pg?.items ?? []).map(entryTrack)).filter(Boolean);
@@ -328,7 +332,7 @@ export async function fetchPool(source, { maxPages = 8 } = {}) {
   if (source.type === 'popular') return fetchPopularPool();
   const PAGE = 50;
   const base = source.type === 'liked' ? '/me/tracks' : `/playlists/${encodeURIComponent(source.id)}/items`;
-  const page = (offset) => api(`${base}?limit=${PAGE}&offset=${offset}&market=from_token`);
+  const page = (offset) => api(`${base}?limit=${PAGE}&offset=${offset}&market=${MARKET}`);
   const first = await page(0);
   const total = first?.total ?? first?.items?.length ?? 0;
   let offsets = Array.from({ length: Math.max(0, Math.ceil(total / PAGE) - 1) }, (_, i) => (i + 1) * PAGE);
