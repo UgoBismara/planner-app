@@ -382,18 +382,32 @@ export async function fetchPool(source, { maxPages = 8 } = {}) {
 
 // ── Lecture ──────────────────────────────────────────────────────
 
-// L'appareil où Spotify est ouvert : celui qui joue déjà, sinon le téléphone, sinon le premier
-export async function findDevice() {
+// Les appareils que Spotify voit sur ce compte (Spotify ouvert, connecté au même compte)
+export async function listDevices() {
   const { devices = [] } = (await api('/me/player/devices')) ?? {};
-  const usable = devices.filter((d) => d.id && !d.is_restricted);
-  return usable.find((d) => d.is_active) ?? usable.find((d) => d.type === 'Smartphone') ?? usable[0] ?? null;
+  return devices;
 }
 
+// L'appareil où Spotify est ouvert : celui qui joue déjà, sinon le téléphone, sinon le premier.
+// Sur l'iPhone, Spotify en pause à l'arrière-plan sort vite de la liste : on regarde alors
+// l'appareil de la dernière lecture.
+export async function findDevice() {
+  const usable = (await listDevices()).filter((d) => d.id && !d.is_restricted);
+  const pick = usable.find((d) => d.is_active) ?? usable.find((d) => d.type === 'Smartphone') ?? usable[0];
+  if (pick) return pick;
+  const state = await api('/me/player').catch(() => null);
+  const last = state?.device;
+  return last?.id && !last.is_restricted ? last : null;
+}
+
+const devicePath = (path, deviceId) => (deviceId ? `${path}?device_id=${encodeURIComponent(deviceId)}` : path);
+
 export const playTrack = (deviceId, uri, positionMs) =>
-  api(`/me/player/play?device_id=${encodeURIComponent(deviceId)}`, {
+  api(devicePath('/me/player/play', deviceId), {
     method: 'PUT',
     body: { uris: [uri], position_ms: Math.max(0, Math.round(positionMs)) },
   });
 
+// deviceId null : l'appareil qui joue en ce moment
 export const pausePlayback = (deviceId, { keepalive = false } = {}) =>
-  api(`/me/player/pause?device_id=${encodeURIComponent(deviceId)}`, { method: 'PUT', keepalive });
+  api(devicePath('/me/player/pause', deviceId), { method: 'PUT', keepalive });

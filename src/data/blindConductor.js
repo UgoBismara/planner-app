@@ -67,6 +67,10 @@ export async function conduct({ runId, gameAt, deviceId, rounds, first, total, b
   const { spotify, sleep, now, control, report, notify, chain } = deps;
   const t0 = now();
   const base = { runId, gameAt, deviceId, total };
+  // Appareil visé ; null : celui qui joue en ce moment (l'identifiant de l'iPhone peut
+  // changer quand Spotify se réveille à l'arrière-plan)
+  let target = deviceId;
+  const at = (path) => (target ? `${path}?device_id=${encodeURIComponent(target)}` : path);
   const put = (fields) => report({ ...base, at: now(), ...fields }).catch(() => {});
   const say = (title, body) => notify(title, body).catch(() => {});
 
@@ -104,7 +108,7 @@ export async function conduct({ runId, gameAt, deviceId, rounds, first, total, b
     const index = first + k;
     if (k > 0 && now() - t0 > budgetMs) {
       try {
-        await chain({ runId, gameAt, deviceId, rounds: rounds.slice(k), first: index, total });
+        await chain({ runId, gameAt, deviceId: target, rounds: rounds.slice(k), first: index, total });
         return 'chained';
       } catch {
         return halt('error', index, index);
@@ -117,10 +121,13 @@ export async function conduct({ runId, gameAt, deviceId, rounds, first, total, b
     }
 
     const round = rounds[k];
-    const play = await call(`/me/player/play?device_id=${encodeURIComponent(deviceId)}`, {
-      method: 'PUT',
-      body: { uris: [round.uri], position_ms: Math.max(0, Math.round(round.positionMs)) },
-    });
+    const body = { uris: [round.uri], position_ms: Math.max(0, Math.round(round.positionMs)) };
+    let play = await call(at('/me/player/play'), { method: 'PUT', body });
+    if (play.status === 404 && target) {
+      target = null; // appareil introuvable : on essaie sur celui qui joue
+      base.deviceId = null;
+      play = await call(at('/me/player/play'), { method: 'PUT', body });
+    }
     if (play.status < 200 || play.status >= 300) {
       const f = failure(play);
       return halt(f.reason, index, index, f.message);
@@ -140,7 +147,7 @@ export async function conduct({ runId, gameAt, deviceId, rounds, first, total, b
       await put({ phase: 'paused', index, played: index, reason: 'spotify' });
       return 'spotify';
     }
-    await call(`/me/player/pause?device_id=${encodeURIComponent(deviceId)}`, { method: 'PUT' });
+    await call(at('/me/player/pause'), { method: 'PUT' });
 
     const heard = playedItem(state.data);
     const answer = heard ? answerText(heard) : null;

@@ -230,7 +230,7 @@ const round = (uri, lengthMs = 12000) => ({ uri, positionMs: 61234.6, lengthMs }
 
 // Spotify et Firestore simulés, horloge virtuelle
 function fakeServer({ play = () => 204, player = () => ({ status: 200, data: { is_playing: true, item: { name: 'Validée', artists: [{ name: 'Booba' }] } } }), control = () => ({ runId: RUN, stop: null }), chainFails = false } = {}) {
-  const log = { calls: [], runs: [], notes: [], chained: null };
+  const log = { calls: [], paths: [], runs: [], notes: [], chained: null };
   let t = 1_000_000;
   const deps = {
     now: () => t,
@@ -239,6 +239,7 @@ function fakeServer({ play = () => 204, player = () => ({ status: 200, data: { i
     },
     spotify: async (path, { method } = {}) => {
       log.calls.push(`${method} ${path.split('?')[0]}`);
+      log.paths.push(path);
       if (path.startsWith('/me/player/play')) {
         const status = play(log.calls.filter((c) => c.includes('/play')).length);
         return { status, data: status >= 400 ? { error: { message: 'Premium required' } } : null };
@@ -310,6 +311,15 @@ const base = { runId: RUN, gameAt: '2026-12-22T10:00:00.000Z', deviceId: 'dev1',
   const { deps, log } = fakeServer({ play: (n) => (n === 1 ? 502 : 204) });
   const r = await conduct({ ...base, rounds: [round(URI_A)], first: 0, budgetMs: 1e9, deps });
   check(r === 'ended' && log.calls.filter((c) => c === 'PUT /me/player/play').length === 2, `serveur : Spotify réessayé une fois (${r})`);
+}
+{
+  // L'iPhone a changé d'identifiant : on rejoue sur l'appareil qui joue
+  const { deps, log } = fakeServer({ play: (n) => (n === 1 ? 404 : 204) });
+  const r = await conduct({ ...base, rounds: [round(URI_A), round(URI_B)], first: 0, budgetMs: 1e9, deps });
+  const plays = log.paths.filter((x) => x.startsWith('/me/player/play'));
+  check(r === 'ended' && plays[0].includes('device_id=dev1') && plays.slice(1).every((x) => x === '/me/player/play'), `serveur : appareil introuvable, rejoué sur l’appareil actif (${plays.join(', ')})`);
+  check(log.paths.filter((x) => x.startsWith('/me/player/pause')).every((x) => x === '/me/player/pause'), 'serveur : pauses sur l’appareil actif ensuite');
+  check(log.runs.filter((x) => x.phase === 'answer').every((x) => x.deviceId === null), 'serveur : le planner est prévenu du changement d’appareil');
 }
 {
   const { deps } = fakeServer({ play: () => 401 });

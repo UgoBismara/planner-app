@@ -36,6 +36,7 @@ import {
   getMe,
   getMyPlaylists,
   likedStatus,
+  listDevices,
   logout,
   openLogin,
   readAuth,
@@ -72,8 +73,19 @@ function tooFewMessage(source, pool) {
   return `${what} que ${total} titre${total > 1 ? 's' : ''}${source.type === 'liked' ? ` liké${total > 1 ? 's' : ''}` : ''} : il en faut au moins 5.`;
 }
 
+// Aucun appareil pilotable : ce que Spotify voit sur le compte relié (un iPhone connecté à un
+// autre compte Spotify n'y figure pas ; Spotify en pause à l'arrière-plan non plus)
+function noDeviceText(devices, me) {
+  const account = me?.name ? ` «\u00a0${me.name}\u00a0»` : '';
+  const seen = devices.map((d) => `${d.name}${d.is_restricted ? ' (non pilotable)' : ''}`).join(', ');
+  return (
+    `Spotify ne voit ${seen ? `que ${seen}` : 'aucun appareil'} sur le compte${account}. ` +
+    'Sur l’iPhone, ouvre Spotify et lance n’importe quel titre (il n’apparaît que s’il a joué il y a peu), ' +
+    'puis reviens ici et réessaie. Vérifie aussi que Spotify sur le téléphone est connecté à ce compte.'
+  );
+}
 const NO_DEVICE =
-  'Spotify n’est ouvert sur aucun appareil. Ouvre-le sur ton téléphone, reviens ici et touche Reprendre.';
+  'Spotify n’a pas trouvé ton téléphone au moment de jouer. Ouvre Spotify, lance n’importe quel titre, reviens ici et touche Reprendre.';
 
 // Jetons Spotify de cet appareil, relus quand ils changent (ici, dans un autre onglet, ou
 // dans la fenêtre de connexion qui partage le stockage)
@@ -182,6 +194,7 @@ const VOICE_SAMPLE = { name: 'Alors on danse', artists: ['Stromae'] };
 function VoicePicker() {
   const [voices, setVoices] = useState(listVoices);
   const [pref, setPref] = useState(() => readVoicePref() ?? '');
+  const [status, setStatus] = useState(null); // trying, speaking, done, silent
   useEffect(() => {
     const synth = window.speechSynthesis;
     if (!synth?.addEventListener) return undefined;
@@ -191,7 +204,12 @@ function VoicePicker() {
   }, []);
   if (!window.speechSynthesis) return <p>Ce navigateur ne sait pas parler : la réponse s’affichera seulement.</p>;
 
-  const listen = () => speak(spokenAnswer(VOICE_SAMPLE, 0));
+  const listen = () => {
+    setStatus('trying');
+    speak(spokenAnswer(VOICE_SAMPLE, 0), { onStart: () => setStatus('speaking') }).then((spoke) =>
+      setStatus(spoke ? 'done' : 'silent'),
+    );
+  };
   const choose = (uri) => {
     saveVoicePref(uri);
     setPref(uri);
@@ -218,6 +236,19 @@ function VoicePicker() {
           Écouter
         </button>
       </div>
+      {status === 'speaking' && <p className="bt-hint small">La voix parle…</p>}
+      {status === 'done' && (
+        <p className="bt-hint small">
+          Rien entendu ? Le mode silencieux de l’iPhone coupe la voix du planner (pas la musique de Spotify) :
+          désactive-le, et monte le volume.
+        </p>
+      )}
+      {status === 'silent' && (
+        <p className="bt-msg error">
+          La voix n’a pas démarré sur cet appareil. Choisis « Automatique » ou une autre voix, ou ferme le planner et
+          rouvre-le.
+        </p>
+      )}
       <p className="bt-hint small">
         Sur l’iPhone, des voix plus naturelles se téléchargent dans Réglages › Accessibilité › Contenu énoncé › Voix ›
         Français : prends-en une « améliorée » ou « premium », puis rouvre le planner. Si elle n’apparaît pas ici, c’est
@@ -640,7 +671,8 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
       if (!target) {
         releaseScreen();
         setPhase('paused');
-        setMessage({ kind: 'nodevice', text: NO_DEVICE });
+        const [devices, me] = await Promise.all([listDevices().catch(() => []), getMe().catch(() => null)]);
+        if (aliveRef.current) setMessage({ kind: 'nodevice', text: noDeviceText(devices, me) });
         return;
       }
       setDevice(target.name);
@@ -676,7 +708,10 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
   // Le serveur s'arrête au prochain point de contrôle ; la musique, elle, s'arrête tout de suite
   const halt = () => {
     if (runRef.current) requestStop(runRef.current);
-    if (deviceRef.current) pausePlayback(deviceRef.current).catch(() => {});
+    // L'identifiant de l'iPhone a pu changer : sinon, l'appareil qui joue
+    pausePlayback(deviceRef.current)
+      .catch(() => deviceRef.current && pausePlayback(null))
+      .catch(() => {});
     window.speechSynthesis?.cancel();
     releaseScreen();
   };

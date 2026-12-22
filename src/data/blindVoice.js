@@ -45,6 +45,7 @@ export function saveVoicePref(uri) {
   } catch {
     // stockage refusé : la meilleure voix reste choisie toute seule
   }
+  if (uri) failed.delete(uri); // choisie à la main : on lui redonne sa chance
   voice = null;
 }
 
@@ -52,8 +53,12 @@ export function listVoices() {
   return window.speechSynthesis ? frenchVoices(window.speechSynthesis.getVoices()) : [];
 }
 
+// Voix qui n'ont rien dit sur cet appareil (listées mais pas installées, par exemple) :
+// on n'y revient plus jusqu'au prochain chargement
+const failed = new Set();
+
 function pickVoice() {
-  const list = listVoices();
+  const list = listVoices().filter((v) => !failed.has(v.voiceURI));
   const pref = readVoicePref();
   voice = (pref && list.find((v) => v.voiceURI === pref)) || list[0] || null;
   return voice;
@@ -65,37 +70,58 @@ if (typeof window !== 'undefined' && window.speechSynthesis?.addEventListener) {
   });
 }
 
-// Dit text, puis se résout. Sur l'iPhone, la première phrase doit partir d'un toucher :
-// appeler speak() directement dans le clic.
-export function speak(text) {
+const START_MS = 3000; // une voix muette au-delà : on passe à la voix française du système
+
+// Dit text, puis se résout avec true si la voix a démarré, false sinon. Sur l'iPhone, la
+// première phrase doit partir d'un toucher : appeler speak() directement dans le clic.
+// onStart() : la voix a commencé à parler.
+export function speak(text, { onStart } = {}) {
   return new Promise((resolve) => {
     const synth = window.speechSynthesis;
-    if (!synth) {
-      resolve();
+    if (!synth || typeof window.SpeechSynthesisUtterance !== 'function') {
+      resolve(false);
       return;
     }
-    let done = false;
-    let timer = null;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      resolve();
-    };
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'fr-FR';
-    const v = voice ?? pickVoice();
-    if (v) {
-      u.voice = v;
-      u.lang = v.lang;
-    }
-    u.rate = 1;
-    u.onend = finish;
-    u.onerror = finish;
-    // Safari oublie parfois de signaler la fin d'une phrase
-    timer = setTimeout(finish, 2500 + text.length * 110);
     if (synth.speaking || synth.pending) synth.cancel(); // une réponse en retard ne chevauche pas la suivante
-    synth.speak(u);
+
+    // v null : pas de voix imposée, le système prend sa voix française
+    const attempt = (v, last) => {
+      let done = false;
+      let started = false;
+      const timers = [];
+      const finish = (ok) => {
+        if (done) return;
+        done = true;
+        timers.forEach(clearTimeout);
+        resolve(ok);
+      };
+      const retry = () => {
+        if (done) return;
+        done = true;
+        timers.forEach(clearTimeout);
+        failed.add(v.voiceURI);
+        voice = null;
+        synth.cancel();
+        attempt(null, true);
+      };
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = v?.lang ?? 'fr-FR';
+      if (v) u.voice = v;
+      u.rate = 1;
+      u.onstart = () => {
+        started = true;
+        onStart?.();
+      };
+      u.onend = () => finish(true);
+      u.onerror = () => (started || last ? finish(started) : retry());
+      if (!last) timers.push(setTimeout(() => !started && retry(), START_MS));
+      // Safari oublie parfois de signaler la fin d'une phrase
+      timers.push(setTimeout(() => finish(started), START_MS + 2500 + text.length * 110));
+      synth.speak(u);
+    };
+
+    const v = voice ?? pickVoice();
+    attempt(v, !v);
   });
 }
 
