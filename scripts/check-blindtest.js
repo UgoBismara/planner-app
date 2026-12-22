@@ -331,7 +331,22 @@ const base = { runId: RUN, gameAt: '2026-12-22T10:00:00.000Z', deviceId: 'dev1',
 {
   const { deps, log } = fakeServer({ play: (n) => (n === 1 ? 502 : 204) });
   const r = await conduct({ ...base, rounds: [round(URI_A)], first: 0, budgetMs: 1e9, deps });
-  check(r === 'ended' && log.calls.filter((c) => c === 'PUT /me/player/play').length === 2, `serveur : Spotify réessayé une fois (${r})`);
+  check(r === 'ended' && log.calls.filter((c) => c === 'PUT /me/player/play').length === 2, `serveur : Spotify réessayé après un hoquet (${r})`);
+}
+{
+  // « Bad gateway » à chaque fois, mais le titre est bien parti : la partie continue
+  const player = () => ({ status: 200, data: { is_playing: true, item: { uri: URI_A, name: 'X', artists: [] } } });
+  const { deps, log } = fakeServer({ play: () => 502, player });
+  const r = await conduct({ ...base, rounds: [round(URI_A)], first: 0, budgetMs: 1e9, deps });
+  const plays = log.calls.filter((c) => c === 'PUT /me/player/play').length;
+  check(r === 'ended' && plays === 4, `serveur : Bad gateway mais titre lancé, partie continuée (${r}, ${plays} essais)`);
+  check(log.runs.at(-1).trace.some((t) => t.ev === 'lancé'), 'serveur : titre vérifié noté dans le journal');
+}
+{
+  // « Bad gateway » à chaque fois et autre chose à l'écoute : pause, avec la cause
+  const { deps, log } = fakeServer({ play: () => 502 });
+  const r = await conduct({ ...base, rounds: [round(URI_A)], first: 0, budgetMs: 1e9, deps });
+  check(r === 'error' && /Premium required/.test(log.runs.at(-1).message ?? ''), `serveur : Spotify en panne, pause expliquée (${r})`);
 }
 {
   // L'iPhone a changé d'identifiant : on rejoue sur l'appareil qui joue

@@ -48,7 +48,7 @@ import {
   watchLoginRelay,
 } from '../../data/spotify';
 import { ACTIVE, liveView } from '../../data/blindConductor';
-import { newRunId, reportVoice, requestStop, startRemote, watchLive } from '../../data/blindRemote';
+import { newRunId, reportIncident, reportVoice, requestStop, startRemote, watchLive } from '../../data/blindRemote';
 import {
   keepScreenOn,
   preloadSpeech,
@@ -618,7 +618,8 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
   const [noPush, setNoPush] = useState(false);
   const [pocket, setPocket] = useState(false);
   const phaseRef = useRef(phase);
-  const relaunchRef = useRef(0); // dernière relance automatique de la partie
+  const relaunchRef = useRef(null); // extrait où la page a relancé la partie toute seule
+  const pausedRef = useRef(null); // partie du serveur dont la pause a déjà été traitée
   const runRef = useRef(null); // la partie du serveur suivie ici
   const deviceRef = useRef(null); // l'appareil Spotify, pour mettre en pause tout de suite
   const spokenRef = useRef(null); // dernière réponse dite (« runId:numéro »)
@@ -679,13 +680,23 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
         else reportVoice({ ...info, off: true });
       }
     } else if (view.phase === 'paused') {
-      // Serveur interrompu (relais refusé par Vercel, appel coupé) ou jeton Spotify du serveur
-      // expiré (au bout d'une heure) alors que le planner est affiché : la page relance la
-      // partie elle-même, avec un jeton neuf, à l'extrait suivant (une fois par minute au plus,
-      // pour ne pas boucler si tout est refusé)
-      const interrupted = ['relay', 'lost', 'token'].includes(view.reason);
-      if (interrupted && ACTIVE.includes(phaseRef.current) && visible && Date.now() - relaunchRef.current > 60_000) {
-        relaunchRef.current = Date.now();
+      // Une pause ne se traite qu'une fois : le document est relu à chaque écriture (voix,
+      // historique), et une relance ne doit pas être reprise pour l'ancienne pause
+      if (pausedRef.current === view.runId) return;
+      pausedRef.current = view.runId;
+      // Partie arrêtée sans qu'on l'ait demandé (Spotify qui hoquette, relais refusé par
+      // Vercel, serveur muet, jeton du serveur expiré au bout d'une heure…) alors que le
+      // planner est affiché : la page relance elle-même, avec un jeton neuf, à l'extrait
+      // suivant. Si la relance précédente n'a rien joué, on s'arrête pour de bon.
+      const wasActive = ACTIVE.includes(phaseRef.current);
+      const accidental = Boolean(view.reason) && view.reason !== 'stop';
+      const stuck = relaunchRef.current !== null && view.played <= relaunchRef.current;
+      const relaunch = accidental && wasActive && visible && !stuck;
+      if (accidental && wasActive) {
+        reportIncident({ runId: view.runId, index: view.index, reason: view.reason, message: view.message, detail: view.detail, visible, relaunch });
+      }
+      if (relaunch) {
+        relaunchRef.current = view.played;
         phaseRef.current = 'starting';
         setPhase('starting');
         setMessage(null);
@@ -698,6 +709,7 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
       }
       setPocket(false);
       releaseScreen();
+      phaseRef.current = 'paused';
       setPhase('paused');
       if (view.reason === 'nodevice') {
         setMessage({ kind: 'nodevice', text: view.detail ? `${NO_DEVICE} (Spotify : « ${view.detail} »)` : NO_DEVICE });
@@ -773,6 +785,7 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
 
   const resume = () => {
     setPocket(false);
+    relaunchRef.current = null;
     if (voiceEnabled()) {
       primeVoice(); // dans le toucher (iPhone)
       say(game.played ? 'On reprend.' : 'C’est parti !');

@@ -55,6 +55,11 @@ const playedItem = (player) => {
   return { name: item.name, artists: (item.artists ?? []).map((a) => a?.name).filter(Boolean) };
 };
 
+// Spotify hoquette : on réessaie après ces délais
+const RETRY_MS = [1000, 2000, 3000];
+const hiccup = (status) => status === 0 || status === 429 || status >= 500;
+const isTrack = (player, uri) => player?.item?.uri === uri || player?.item?.linked_from?.uri === uri;
+
 const PAUSE_TEXT = {
   nodevice: 'Spotify n’est plus ouvert sur le téléphone. Rouvre-le, puis touche Reprendre dans le planner.',
   token: 'La connexion à Spotify a expiré. Touche Reprendre dans le planner.',
@@ -122,11 +127,12 @@ export async function conduct({ runId, gameAt, deviceId, rounds, first, total, t
     return reason;
   };
 
-  // Commande Spotify, réessayée une fois si Spotify hoquette (429, 5xx, réseau)
+  // Commande Spotify, réessayée si Spotify hoquette (429, 5xx comme « Bad gateway », réseau)
   const call = async (path, opts) => {
     let res = await spotify(path, opts).catch(() => ({ status: 0, data: null }));
-    if (res.status === 0 || res.status === 429 || res.status >= 500) {
-      await sleep(1500);
+    for (const wait of RETRY_MS) {
+      if (!hiccup(res.status)) break;
+      await sleep(wait);
       res = await spotify(path, opts).catch(() => ({ status: 0, data: null }));
     }
     return res;
@@ -167,6 +173,14 @@ export async function conduct({ runId, gameAt, deviceId, rounds, first, total, t
       play = await call(at('/me/player/play'), { method: 'PUT', body });
     }
     note('play', index, { s: play.status, msg: play.data?.error?.message ?? null, dev: target ? 'visé' : 'actif' });
+    // Spotify répond « Bad gateway » alors que le titre est souvent bien parti : on regarde
+    if (hiccup(play.status)) {
+      const check = await call('/me/player', { method: 'GET' });
+      if (check.status === 200 && isTrack(check.data, round.uri)) {
+        note('lancé', index, { s: check.status });
+        play = { status: 204, data: null };
+      }
+    }
     if (play.status < 200 || play.status >= 300) {
       const f = failure(play);
       return halt(f.reason, index, index, f.message, f.detail);
