@@ -309,12 +309,22 @@ const base = { runId: RUN, gameAt: '2026-12-22T10:00:00.000Z', deviceId: 'dev1',
     },
   });
   const r = await conduct({ ...base, rounds: [round(URI_A), round(URI_B)], first: 0, budgetMs: 1e9, deps });
-  check(r === 'spotify' && log.calls.filter((c) => c === 'PUT /me/player/play').length === 1 && log.runs.at(-1).played === 1, `serveur : mis en pause pendant la réponse (${r}, ${log.calls})`);
+  check(r === 'ended' && log.calls.filter((c) => c === 'PUT /me/player/play').length === 2, `serveur : Spotify arrêté pendant la réponse, l’extrait suivant le relance (${r}, ${log.calls})`);
 }
 {
+  // Spotify ne joue jamais : arrêt au deuxième extrait muet, avec la marche à suivre
   const { deps, log } = fakeServer({ player: () => ({ status: 200, data: { is_playing: false } }) });
-  const r = await conduct({ ...base, rounds: [round(URI_A)], first: 0, budgetMs: 1e9, deps });
-  check(r === 'spotify' && log.runs.at(-1).reason === 'spotify' && log.notes.length === 0, `serveur : mis en pause dans Spotify (${r})`);
+  const r = await conduct({ ...base, rounds: [round(URI_A), round(URI_B), round(URI_C)], first: 0, budgetMs: 1e9, deps });
+  check(r === 'notplaying' && log.runs.at(-1).index === 1 && log.notes.at(-1).startsWith('Blind test en pause'), `serveur : Spotify muet deux fois de suite (${r})`);
+  const trace = log.runs.at(-1).trace;
+  check(trace.some((e) => e.ev === 'play' && e.s === 204) && trace.some((e) => e.ev === 'fin' && e.playing === false) && trace.some((e) => e.ev === 'avant'), `serveur : journal des échanges avec Spotify (${JSON.stringify(trace)})`);
+}
+{
+  // Le journal passe d'un appel du serveur au suivant, et reste borné
+  const { deps, log } = fakeServer();
+  const old = Array.from({ length: 40 }, (_, i) => ({ t: i, ev: 'vieux' }));
+  await conduct({ ...base, rounds: [round(URI_A, 15000), round(URI_B, 15000), round(URI_C, 15000)], first: 0, trace: old, budgetMs: 30000, deps });
+  check(log.chained.trace.length <= 30 && log.chained.trace.at(-1).ev !== 'vieux', `serveur : journal transmis au relais (${log.chained.trace.length})`);
 }
 {
   const { deps, log } = fakeServer({ play: () => 404 });

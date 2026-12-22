@@ -3,6 +3,7 @@
 
 // ── Voix ─────────────────────────────────────────────────────────
 export const VOICE_KEY = 'blindtest_voice'; // voix choisie sur cet appareil (pas synchronisée)
+export const VOICE_OFF_KEY = 'blindtest_voice_off'; // '1' : réponses sans voix sur cet appareil
 let voice = null; // voix retenue, recalculée quand la liste ou le choix change
 
 // Voix « gadget » d'Apple (Bulles, Grand-mère…) et voix Eloquence, peu naturelles
@@ -49,6 +50,35 @@ export function saveVoicePref(uri) {
   voice = null;
 }
 
+// La voix dit-elle les réponses sur cet appareil ? (réglage du blind test)
+export function voiceEnabled() {
+  try {
+    return window.localStorage.getItem(VOICE_OFF_KEY) !== '1';
+  } catch {
+    return true;
+  }
+}
+
+export function setVoiceEnabled(on) {
+  try {
+    if (on) window.localStorage.removeItem(VOICE_OFF_KEY);
+    else window.localStorage.setItem(VOICE_OFF_KEY, '1');
+  } catch {
+    // stockage refusé : la voix reste active
+  }
+}
+
+// Le son du planner se mêle à celui des autres applis au lieu de leur prendre la main :
+// sans ça, sur l'iPhone, la voix peut couper Spotify, qui ne repart plus de l'arrière-plan
+// (Audio Session API de Safari ; ignoré ailleurs)
+export function mixWithOtherAudio() {
+  try {
+    if (navigator.audioSession && navigator.audioSession.type !== 'ambient') navigator.audioSession.type = 'ambient';
+  } catch {
+    // type refusé : on garde celui du navigateur
+  }
+}
+
 export function listVoices() {
   return window.speechSynthesis ? frenchVoices(window.speechSynthesis.getVoices()) : [];
 }
@@ -82,6 +112,7 @@ export function speak(text, { onStart } = {}) {
       resolve(false);
       return;
     }
+    mixWithOtherAudio();
     if (synth.speaking || synth.pending) synth.cancel(); // une réponse en retard ne chevauche pas la suivante
 
     // v null : pas de voix imposée, le système prend sa voix française
@@ -166,6 +197,7 @@ function beepUrl() {
 
 // true si le navigateur a accepté de jouer le bip (à appeler dans un toucher)
 export async function playBeep() {
+  mixWithOtherAudio();
   try {
     await new Audio(beepUrl()).play();
     return true;

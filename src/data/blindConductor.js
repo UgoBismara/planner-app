@@ -56,23 +56,49 @@ const PAUSE_TEXT = {
   nodevice: 'Spotify n’est plus ouvert sur le téléphone. Rouvre-le, puis touche Reprendre dans le planner.',
   token: 'La connexion à Spotify a expiré. Touche Reprendre dans le planner.',
   error: 'Spotify ne répond plus. Touche Reprendre dans le planner.',
+  notplaying:
+    'Spotify ne joue plus sur le téléphone. Ouvre Spotify, lance un titre, puis touche Reprendre dans le planner.',
 };
+
+export const TRACE_MAX = 30;
+
+// Ce que Spotify dit de la lecture, en bref (pour le journal de la partie)
+const playerSummary = (res) =>
+  res.status === 200
+    ? {
+        s: 200,
+        playing: res.data?.is_playing ?? null,
+        pos: res.data?.progress_ms ?? null,
+        dur: res.data?.item?.duration_ms ?? null,
+        track: res.data?.item?.uri?.slice(-6) ?? null,
+        dev: res.data?.device?.name ?? null,
+        active: res.data?.device?.is_active ?? null,
+      }
+    : { s: res.status, msg: res.data?.error?.message ?? null };
 
 // Joue rounds (les extraits first, first + 1, …) sur deviceId.
 // deps : spotify(path, { method, body }) → { status, data } ; sleep(ms) ; now() ;
 // control() → { runId, stop } (ce que dit le document de la partie) ; report(run) ;
 // notify(title, body) ; chain(state) (un nouvel appel du serveur reprend à partir de state).
-// Renvoie la raison de l'arrêt : 'ended', 'chained', 'stop', 'replaced', 'spotify',
+// trace : journal des échanges avec Spotify (gardé d'un appel du serveur à l'autre), écrit
+// dans le document de la partie pour comprendre ce qui coince sur le téléphone.
+// Renvoie la raison de l'arrêt : 'ended', 'chained', 'stop', 'replaced', 'notplaying',
 // 'nodevice', 'token' ou 'error'.
-export async function conduct({ runId, gameAt, deviceId, rounds, first, total, budgetMs = ROUND_BUDGET_MS, deps }) {
+export async function conduct({ runId, gameAt, deviceId, rounds, first, total, trace = [], budgetMs = ROUND_BUDGET_MS, deps }) {
   const { spotify, sleep, now, control, report, notify, chain } = deps;
   const t0 = now();
   const base = { runId, gameAt, deviceId, total };
+  const journal = Array.isArray(trace) ? trace.slice(-TRACE_MAX) : [];
+  const note = (ev, i, fields) => {
+    journal.push({ t: now(), ev, i, ...fields });
+    if (journal.length > TRACE_MAX) journal.shift();
+  };
+  let silent = 0; // extraits de suite où Spotify ne jouait pas à la fin
   // Appareil visé ; null : celui qui joue en ce moment (l'identifiant de l'iPhone peut
   // changer quand Spotify se réveille à l'arrière-plan)
   let target = deviceId;
   const at = (path) => (target ? `${path}?device_id=${encodeURIComponent(target)}` : path);
-  const put = (fields) => report({ ...base, at: now(), ...fields }).catch(() => {});
+  const put = (fields) => report({ ...base, at: now(), trace: journal, ...fields }).catch(() => {});
   const say = (title, body) => notify(title, body).catch(() => {});
 
   // Le document de la partie : arrêtée depuis le planner, ou remplacée par une autre
@@ -111,7 +137,7 @@ export async function conduct({ runId, gameAt, deviceId, rounds, first, total, b
     const index = first + k;
     if (k > 0 && now() - t0 > budgetMs) {
       try {
-        await chain({ runId, gameAt, deviceId: target, rounds: rounds.slice(k), first: index, total });
+        await chain({ runId, gameAt, deviceId: target, rounds: rounds.slice(k), first: index, total, trace: journal });
         return 'chained';
       } catch {
         return halt('error', index, index);
@@ -123,14 +149,9 @@ export async function conduct({ runId, gameAt, deviceId, rounds, first, total, b
       return before;
     }
 
-    // Mis en pause depuis Spotify pendant la réponse (la musique continuait) : on s'arrête
-    if (k > 0) {
-      const live = await call('/me/player', { method: 'GET' });
-      if (live.status === 204 || (live.status === 200 && live.data?.is_playing === false)) {
-        await put({ phase: 'paused', index, played: index, reason: 'spotify' });
-        return 'spotify';
-      }
-    }
+    // La chanson précédente joue-t-elle encore ? (noté seulement : si Spotify s'est arrêté
+    // pendant la réponse, l'extrait suivant le relance)
+    if (k > 0) note('avant', index, playerSummary(await call('/me/player', { method: 'GET' })));
 
     const round = rounds[k];
     const body = { uris: [round.uri], position_ms: Math.max(0, Math.round(round.positionMs)) };
@@ -140,6 +161,7 @@ export async function conduct({ runId, gameAt, deviceId, rounds, first, total, b
       base.deviceId = null;
       play = await call(at('/me/player/play'), { method: 'PUT', body });
     }
+    note('play', index, { s: play.status, msg: play.data?.error?.message ?? null, dev: target ? 'visé' : 'actif' });
     if (play.status < 200 || play.status >= 300) {
       const f = failure(play);
       return halt(f.reason, index, index, f.message, f.detail);
@@ -153,12 +175,13 @@ export async function conduct({ runId, gameAt, deviceId, rounds, first, total, b
       return after;
     }
     const state = await call('/me/player', { method: 'GET' });
+    note('fin', index, playerSummary(state));
     if (state.status === 401) return halt('token', index, index);
-    // Mis en pause depuis Spotify (écran verrouillé, écouteurs) : la partie s'arrête là
-    if (state.status === 204 || (state.status === 200 && state.data?.is_playing === false)) {
-      await put({ phase: 'paused', index, played: index, reason: 'spotify' });
-      return 'spotify';
-    }
+    // Spotify ne jouait pas à la fin de l'extrait : une fois, on continue (l'extrait suivant
+    // relance la musique) ; deux fois de suite, le téléphone ne suit plus
+    const stopped = state.status === 204 || (state.status === 200 && state.data?.is_playing === false);
+    silent = stopped ? silent + 1 : 0;
+    if (silent >= 2) return halt('notplaying', index, index);
     // Pas de pause pendant la réponse : la chanson continue, comme dans un vrai blind test.
     // Spotify mis en pause à l'arrière-plan s'endort vite sur l'iPhone, et l'extrait
     // suivant ne trouverait plus le téléphone.

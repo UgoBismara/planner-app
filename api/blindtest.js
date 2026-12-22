@@ -159,6 +159,7 @@ export default async function handler(req, res) {
       total: Number.isInteger(body.total) ? body.total : body.first + body.rounds.length,
       rounds: body.rounds.map((r) => ({ uri: r.uri, positionMs: r.positionMs, lengthMs: r.lengthMs })),
       push: body.push ?? null,
+      trace: [],
       exp: Date.now() + CHAIN_MAX_AGE,
     };
     try {

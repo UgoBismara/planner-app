@@ -47,7 +47,7 @@ import {
   watchLoginRelay,
 } from '../../data/spotify';
 import { ACTIVE, liveView } from '../../data/blindConductor';
-import { newRunId, requestStop, startRemote, watchLive } from '../../data/blindRemote';
+import { newRunId, reportVoice, requestStop, startRemote, watchLive } from '../../data/blindRemote';
 import {
   keepScreenOn,
   listVoices,
@@ -55,8 +55,10 @@ import {
   readVoicePref,
   releaseScreen,
   saveVoicePref,
+  setVoiceEnabled,
   speak,
   speechIdle,
+  voiceEnabled,
 } from '../../data/blindVoice';
 import { currentEndpoint, pushSupport, subscribePush } from '../../data/pushClient';
 import './BlindTestBoard.css';
@@ -196,6 +198,7 @@ function VoicePicker() {
   const [voices, setVoices] = useState(listVoices);
   const [pref, setPref] = useState(() => readVoicePref() ?? '');
   const [status, setStatus] = useState(null); // trying, speaking, done, silent, beep, beep-blocked
+  const [on, setOn] = useState(voiceEnabled);
   useEffect(() => {
     const synth = window.speechSynthesis;
     if (!synth?.addEventListener) return undefined;
@@ -220,6 +223,17 @@ function VoicePicker() {
 
   return (
     <>
+      <label className="bt-check">
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={(e) => {
+            setVoiceEnabled(e.target.checked);
+            setOn(e.target.checked);
+          }}
+        />
+        Dire les réponses à voix haute
+      </label>
       <div className="bt-voice">
         <label className="bt-field">
           <span>Voix des réponses</span>
@@ -470,7 +484,7 @@ function Prepare({ data, update, result, onDismissResult, onStart }) {
 
   const start = async () => {
     // Dans le toucher : sur l'iPhone, la voix ne parle qu'après un geste
-    speak('C’est parti !');
+    if (voiceEnabled()) speak('C’est parti !');
     keepScreenOn();
     setBusy(true);
     setError(null);
@@ -586,6 +600,7 @@ const PAUSED_TEXT = {
   spotify: 'Partie en pause : Spotify a été mis en pause. Touche Reprendre pour continuer.',
   lost: 'La partie s’est interrompue : le serveur du planner ne répond plus. Touche Reprendre.',
   error: 'Spotify ne répond plus. Touche Reprendre.',
+  notplaying: 'Spotify ne joue plus sur le téléphone. Ouvre Spotify, lance un titre, puis touche Reprendre.',
 };
 
 // Le serveur mène la partie (api/blindtest.js) ; cette page la suit dans Firestore, dit la
@@ -643,7 +658,9 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
       const track = game.tracks[view.index];
       if (track && fresh && visible && spokenRef.current !== key) {
         spokenRef.current = key;
-        speak(spokenAnswer(track, view.index));
+        const info = { runId: view.runId, index: view.index, session: navigator.audioSession?.type ?? null };
+        if (voiceEnabled()) speak(spokenAnswer(track, view.index)).then((ok) => reportVoice({ ...info, ok }));
+        else reportVoice({ ...info, off: true });
       }
     } else if (view.phase === 'paused') {
       releaseScreen();
@@ -656,7 +673,7 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
       }
     } else if (view.phase === 'ended') {
       releaseScreen();
-      if (fresh && visible) speak('Fin du blind test. Bravo !');
+      if (fresh && visible && voiceEnabled()) speak('Fin du blind test. Bravo !');
       finish();
     }
   };
@@ -717,7 +734,7 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
   }, []);
 
   const resume = () => {
-    speak(game.played ? 'On reprend.' : 'C’est parti !'); // dans le toucher (iPhone)
+    if (voiceEnabled()) speak(game.played ? 'On reprend.' : 'C’est parti !'); // dans le toucher (iPhone)
     keepScreenOn();
     setMessage(null);
     setPhase('starting');

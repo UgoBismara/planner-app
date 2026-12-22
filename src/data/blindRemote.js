@@ -62,3 +62,7 @@ export function watchLive(onRun) {
 
 // Le serveur s'arrête au prochain point de contrôle (fin de l'extrait ou de la réponse)
 export const requestStop = (runId) => setDoc(liveRef(), { stop: runId }, { merge: true }).catch(() => {});
+
+// Ce que la voix a fait pour une réponse (journal, à comparer avec celui du serveur)
+export const reportVoice = (info) =>
+  setDoc(liveRef(), { voice: JSON.stringify({ ...info, t: Date.now() }) }, { merge: true }).catch(() => {});
