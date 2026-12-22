@@ -53,7 +53,7 @@ export function describeError(e) {
   if (e.status === 0) return e.message; // message déjà rédigé (connexion annulée…)
   if (e.reason === 'auth' || e.status === 401) return 'La connexion à Spotify a expiré : relie-le à nouveau.';
   if (e.status === 403) {
-    return 'Spotify refuse l’accès. Vérifie que ton e-mail Spotify est bien dans « User Management » de ton appli Spotify, et que le compte est Premium.';
+    return `Spotify refuse l’accès (« ${e.message} »). Vérifie que le compte relié est bien dans « User Management » de ton appli Spotify, et que le créateur de l’appli est Premium.`;
   }
   if (e.status === 429) return 'Spotify demande de patienter un peu. Réessaie dans une minute.';
   return `Spotify a répondu : ${e.message}`;
@@ -250,7 +250,13 @@ export async function api(path, { method = 'GET', body, retry = true, keepalive 
 
 const nextPath = (next) => (next ? next.replace(API, '') : null);
 
-// ── Playlists et titres ──────────────────────────────────────────
+// ── Compte, playlists et titres ──────────────────────────────────
+
+// Le compte relié : son nom et son identifiant (pour voir lequel est connecté)
+export async function getMe() {
+  const me = await api('/me');
+  return { id: me?.id ?? '', name: me?.display_name || me?.id || '' };
+}
 
 export async function getMyPlaylists() {
   const out = [];
@@ -295,12 +301,24 @@ async function fetchPopularPool(rand = Math.random) {
     ),
   );
   let pool = pages.values.flatMap((pg) => (pg?.items ?? []).map(entryTrack)).filter(Boolean);
+  const fromPlaylists = pool.length;
   // Playlists illisibles : les titres les plus écoutés d'années tirées au sort
+  let fallback = null;
   if (pool.length < 30) {
-    const tracks = await settled(catalogQueries(rand).map(({ q, offset }) => api(searchPath(q, 'track', offset))));
-    pool = pool.concat(tracks.values.flatMap((r) => (r?.tracks?.items ?? []).map(toTrack)).filter(Boolean));
+    fallback = await settled(catalogQueries(rand).map(({ q, offset }) => api(searchPath(q, 'track', offset))));
+    pool = pool.concat(fallback.values.flatMap((r) => (r?.tracks?.items ?? []).map(toTrack)).filter(Boolean));
   }
-  if (!pool.length) throw pages.error ?? searches.error ?? new SpotifyError(0, 'Spotify n’a renvoyé aucun titre. Réessaie.');
+  if (pool.length < 5) {
+    // Ce qui a coincé, étape par étape, avec la réponse de Spotify
+    const step = (label, r, detail) =>
+      `${label} : ${r.error ? `refus ${r.error.status} « ${r.error.message} »` : 'ok'}, ${detail}`;
+    const steps = [
+      step('recherche de playlists', searches, `${lists.length} playlists retenues`),
+      lists.length ? step('lecture des playlists', pages, `${fromPlaylists} titres`) : null,
+      fallback ? step('recherche de titres', fallback, `${pool.length - fromPlaylists} titres`) : null,
+    ].filter(Boolean);
+    throw new SpotifyError(0, `Pas assez de titres reçus de Spotify. ${steps.join(' ; ')}.`);
+  }
   return pool;
 }
 
@@ -316,7 +334,9 @@ export async function fetchPool(source, { maxPages = 8 } = {}) {
   let offsets = Array.from({ length: Math.max(0, Math.ceil(total / PAGE) - 1) }, (_, i) => (i + 1) * PAGE);
   if (offsets.length >= maxPages) offsets = shuffle(offsets).slice(0, maxPages - 1);
   const rest = await Promise.all(offsets.map(page));
-  return [first, ...rest].flatMap((p) => (p?.items ?? []).map(entryTrack)).filter(Boolean);
+  const pool = [first, ...rest].flatMap((p) => (p?.items ?? []).map(entryTrack)).filter(Boolean);
+  pool.total = total; // pour dire combien Spotify en annonce, quand trop peu sont jouables
+  return pool;
 }
 
 // ── Lecture ──────────────────────────────────────────────────────

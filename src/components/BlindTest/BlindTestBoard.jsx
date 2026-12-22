@@ -31,6 +31,7 @@ import {
   describeError,
   fetchPool,
   findDevice,
+  getMe,
   getMyPlaylists,
   logout,
   openLogin,
@@ -47,6 +48,14 @@ const sourceValue = (s) => (s?.type === 'playlist' ? `pl:${s.id}` : s?.type === 
 const dateLabel = (iso) => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 const userError = (message) => Object.assign(new Error(message), { userMessage: message });
 const errorText = (e) => e?.userMessage ?? describeError(e);
+// Trop peu de titres : combien Spotify en a annoncé, et combien sont jouables
+function tooFewMessage(source, pool) {
+  const total = pool.total ?? pool.length;
+  if (total >= 5) return `Spotify annonce ${total} titres, mais seulement ${pool.length} jouables : il en faut au moins 5.`;
+  const what = source.type === 'liked' ? 'Ce compte Spotify n’a' : 'Cette playlist n’a';
+  return `${what} que ${total} titre${total > 1 ? 's' : ''}${source.type === 'liked' ? ` liké${total > 1 ? 's' : ''}` : ''} : il en faut au moins 5.`;
+}
+
 const NO_DEVICE =
   'Spotify n’est ouvert sur aucun appareil. Ouvre-le sur ton téléphone, reviens ici et touche Reprendre.';
 
@@ -124,7 +133,7 @@ export default function BlindTestBoard() {
       {data.clientId && !data.game && (
         <details className="bt-fold">
           <summary>Réglages Spotify</summary>
-          <p>{connected ? 'Spotify est relié sur cet appareil.' : 'Spotify n’est pas encore relié sur cet appareil.'}</p>
+          {connected ? <LinkedAccount /> : <p>Spotify n’est pas encore relié sur cet appareil.</p>}
           <div className="bt-actions">
             {connected && (
               <button type="button" className="bt-btn" onClick={logout}>
@@ -145,6 +154,29 @@ export default function BlindTestBoard() {
         </details>
       )}
     </div>
+  );
+}
+
+// Le compte Spotify relié sur cet appareil (pour vérifier que c'est le bon)
+function LinkedAccount() {
+  const [me, setMe] = useState(null);
+  const [failed, setFailed] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    getMe().then(
+      (m) => alive && setMe(m),
+      (e) => alive && setFailed(errorText(e)),
+    );
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (failed) return <p>Spotify est relié sur cet appareil. Compte non lu : {failed}</p>;
+  if (!me) return <p>Spotify est relié sur cet appareil.</p>;
+  return (
+    <p>
+      Relié au compte Spotify « {me.name} » (identifiant {me.id}) sur cet appareil.
+    </p>
   );
 }
 
@@ -327,7 +359,7 @@ function Prepare({ data, update, result, onDismissResult, onStart }) {
     onDismissResult();
     try {
       const pool = await fetchPool(sourceMissing ? POPULAR : source);
-      if (pool.length < 5) throw userError('Pas assez de titres dans cette musique : il en faut au moins 5.');
+      if (pool.length < 5) throw userError(tooFewMessage(source, pool));
       const tracks = drawTracks(pool, MAX_ROUNDS, data.recent);
       update((d) => ({ ...d, game: newGame(sourceMissing ? POPULAR : source, tracks) }));
       onStart();
