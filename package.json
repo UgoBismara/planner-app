@@ -11,6 +11,7 @@
     "check:maths": "node scripts/check-maths.js",
     "check:swim": "node scripts/check-swim.js",
     "check:renfo": "node scripts/check-renfo.js",
+    "check:blindtest": "node scripts/check-blindtest.js",
     "check:wiki": "node scripts/check-wiki.js",
     "check:today": "node scripts/check-today.js",
     "check:pacte": "node scripts/check-pacte.js",

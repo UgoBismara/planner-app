@@ -76,6 +76,14 @@ Renfo (blessure ischio au ski, 14 déc.) :
 - Jours des séances des étapes 2 et 3 fixés à lun, mer, ven et l’entretien au mercredi : à revoir avec Ugo quand il reprend l’ultimate (lun, jeu)
 - npm run check:renfo avant de livrer une modification du programme
 
+Blind test (Spotify, à écouter en courant, 22 déc.) : extraits de 10 à 15 s commandés par l’API, réponse dite par la voix du téléphone, écran gardé allumé
+- À FAIRE PAR UGO : créer son appli sur developer.spotify.com/dashboard (Redirect URI https://planner-app-eta-six.vercel.app/spotify-callback.html, case « Web API »), coller le Client ID dans l’onglet, puis relier Spotify sur l’iPhone et sur l’ordi
+- Tester la connexion depuis l’appli installée sur l’iPhone : le relais par Firestore (planner/spotify_relay_…) n’a été vérifié qu’avec un faux Spotify, côté page de retour
+- Tester une vraie partie sur l’iPhone : Spotify en arrière-plan qui redémarre après chaque pause, voix française et volume de l’annonce, écran qui reste allumé (Wake Lock dans l’appli installée), délai réel entre la commande et le son
+- Si l’écran gardé allumé gêne (poche, batterie) : variante avec les extraits de 30 s de Deezer joués par la page elle-même, d’un seul tenant, écran éteint
+- Musique par thème (rap FR, années 2000…) via la recherche de Spotify (10 résultats au plus par appel depuis février 2026)
+- npm run check:blindtest avant de livrer une modification du tirage, des extraits ou du score
+
 Maths :
 - Lot 2 : cartes mémo (flashcards par chapitre, révision espacée) et mes propres exercices (formulaire avec aperçu des formules)
 - Lots 3 à 5, un chapitre par lot : Polynômes, puis Algèbre linéaire & matrices, puis Groupes & anneaux (npm run check:maths avant de livrer)

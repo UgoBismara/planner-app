@@ -1,0 +1,291 @@
+// Connexion à Spotify et appels à son API (Web API, offre « Personal » : ex-mode
+// développement, réservé aux comptes Premium depuis février 2026).
+//
+// Connexion PKCE, sans serveur ni secret. Les jetons restent sur l'appareil, dans un
+// localStorage simple : jamais dans Firestore, qui se lit sans compte.
+//
+// Sur l'iPhone, l'appli installée ouvre la page de Spotify dans une fenêtre à part, qui
+// n'a peut-être pas le même stockage qu'elle. La page de retour (public/spotify-callback.html)
+// échange le code elle-même si elle trouve le vérificateur PKCE ; sinon elle dépose le code
+// dans Firestore (planner/spotify_relay_<state>) et c'est l'appli qui l'échange. Ce code ne
+// sert à rien sans le vérificateur, resté dans l'appli : c'est le principe de PKCE.
+import { deleteDoc, doc, onSnapshot } from 'firebase/firestore';
+import { db } from '../firebase';
+import { entryTrack, shuffle } from './blindtest';
+
+export const AUTH_KEY = 'spotify_auth';
+export const PKCE_KEY = 'spotify_pkce'; // lu aussi par public/spotify-callback.html
+export const AUTH_EVENT = 'planner:spotify-auth';
+const RELAY_PREFIX = 'spotify_relay_';
+const PKCE_MAX_AGE = 15 * 60 * 1000;
+const ACCOUNTS = 'https://accounts.spotify.com';
+const API = 'https://api.spotify.com/v1';
+const SCOPES = [
+  'playlist-read-private',
+  'playlist-read-collaborative',
+  'user-library-read',
+  'user-read-playback-state',
+  'user-modify-playback-state',
+].join(' ');
+
+export const redirectUri = () => `${window.location.origin}/spotify-callback.html`;
+export const DASHBOARD_URL = 'https://developer.spotify.com/dashboard';
+
+export class SpotifyError extends Error {
+  constructor(status, message, reason = null) {
+    super(message);
+    this.status = status;
+    this.reason = reason;
+  }
+}
+
+// Message à montrer pour une erreur Spotify ou réseau
+export function describeError(e) {
+  if (!(e instanceof SpotifyError)) return 'Spotify ne répond pas. Pas de réseau ?';
+  if (e.status === 0) return e.message; // message déjà rédigé (connexion annulée…)
+  if (e.reason === 'auth' || e.status === 401) return 'La connexion à Spotify a expiré : relie-le à nouveau.';
+  if (e.status === 403) {
+    return 'Spotify refuse l’accès. Vérifie que ton e-mail Spotify est bien dans « User Management » de ton appli Spotify, et que le compte est Premium.';
+  }
+  if (e.status === 429) return 'Spotify demande de patienter un peu. Réessaie dans une minute.';
+  return `Spotify a répondu : ${e.message}`;
+}
+
+// ── Stockage local ───────────────────────────────────────────────
+const readJson = (key) => {
+  try {
+    return JSON.parse(window.localStorage.getItem(key));
+  } catch {
+    return null;
+  }
+};
+const announce = () => window.dispatchEvent(new Event(AUTH_EVENT));
+
+export const readAuth = () => {
+  const auth = readJson(AUTH_KEY);
+  return auth?.accessToken && auth?.refreshToken ? auth : null;
+};
+
+export function logout() {
+  window.localStorage.removeItem(AUTH_KEY);
+  announce();
+}
+
+function saveTokens(data, clientId, previous = null) {
+  const auth = {
+    clientId,
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token ?? previous?.refreshToken,
+    expiresAt: Date.now() + (data.expires_in ?? 3600) * 1000,
+  };
+  window.localStorage.setItem(AUTH_KEY, JSON.stringify(auth));
+  announce();
+  return auth;
+}
+
+export const readPendingLogin = () => {
+  const p = readJson(PKCE_KEY);
+  return p?.state && p?.verifier && Date.now() - (p.at ?? 0) < PKCE_MAX_AGE ? p : null;
+};
+
+// ── Connexion PKCE ───────────────────────────────────────────────
+const b64url = (bytes) =>
+  btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+const randomString = (n) => b64url(crypto.getRandomValues(new Uint8Array(n)));
+
+// Préparée d'avance : l'ouverture de la fenêtre doit suivre le toucher sans attente,
+// sinon le navigateur la bloque
+export async function createLoginRequest(clientId) {
+  const verifier = randomString(64);
+  const state = randomString(16);
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  const params = new URLSearchParams({
+    client_id: clientId,
+    response_type: 'code',
+    redirect_uri: redirectUri(),
+    code_challenge_method: 'S256',
+    code_challenge: b64url(new Uint8Array(hash)),
+    state,
+    scope: SCOPES,
+  });
+  return { state, verifier, clientId, redirectUri: redirectUri(), url: `${ACCOUNTS}/authorize?${params}` };
+}
+
+export function openLogin(request) {
+  const { url, ...pending } = request;
+  window.localStorage.setItem(PKCE_KEY, JSON.stringify({ ...pending, at: Date.now() }));
+  const win = window.open(url, '_blank');
+  if (!win) window.location.assign(url);
+}
+
+async function tokenRequest(params) {
+  const res = await fetch(`${ACCOUNTS}/api/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new SpotifyError(res.status, data.error_description || data.error || 'refus', 'auth');
+  return data;
+}
+
+export async function exchangeCode({ code, verifier, clientId, redirectUri: uri }) {
+  const data = await tokenRequest({
+    grant_type: 'authorization_code',
+    code,
+    redirect_uri: uri,
+    client_id: clientId,
+    code_verifier: verifier,
+  });
+  window.localStorage.removeItem(PKCE_KEY);
+  return saveTokens(data, clientId);
+}
+
+// Attend le code déposé dans Firestore par la page de retour (connexion depuis l'appli
+// installée sur l'iPhone). onDone(erreur ou null).
+export function watchLoginRelay(onDone) {
+  const pending = readPendingLogin();
+  if (!pending) return () => {};
+  const ref = doc(db, 'planner', RELAY_PREFIX + pending.state);
+  let done = false;
+  const unsub = onSnapshot(
+    ref,
+    async (snap) => {
+      if (done || !snap.exists()) return;
+      done = true;
+      unsub();
+      const { code, error } = snap.data();
+      deleteDoc(ref).catch(() => {});
+      if (!code) {
+        window.localStorage.removeItem(PKCE_KEY);
+        onDone(new SpotifyError(0, error === 'access_denied' ? 'Connexion annulée.' : `Connexion refusée (${error}).`));
+        return;
+      }
+      try {
+        await exchangeCode({ code, ...pending });
+        onDone(null);
+      } catch (e) {
+        onDone(e);
+      }
+    },
+    () => {},
+  );
+  return () => {
+    done = true;
+    unsub();
+  };
+}
+
+// ── Jeton d'accès ────────────────────────────────────────────────
+let refreshing = null;
+
+function refreshAccess(auth) {
+  if (!refreshing) {
+    refreshing = tokenRequest({
+      grant_type: 'refresh_token',
+      refresh_token: auth.refreshToken,
+      client_id: auth.clientId,
+    })
+      .then((data) => saveTokens(data, auth.clientId, auth))
+      .catch((e) => {
+        if (e instanceof SpotifyError && e.status === 400) logout(); // jeton révoqué
+        throw e;
+      })
+      .finally(() => {
+        refreshing = null;
+      });
+  }
+  return refreshing;
+}
+
+async function accessToken() {
+  const auth = readAuth();
+  if (!auth) throw new SpotifyError(401, 'non relié', 'auth');
+  if (auth.expiresAt - Date.now() > 60_000) return auth.accessToken;
+  return (await refreshAccess(auth)).accessToken;
+}
+
+// keepalive : la requête part même si la page se ferme (pause quand l'écran s'éteint)
+export async function api(path, { method = 'GET', body, retry = true, keepalive = false } = {}) {
+  const token = await accessToken();
+  const res = await fetch(API + path, {
+    method,
+    keepalive,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 401 && retry) {
+    const auth = readAuth();
+    if (auth) {
+      await refreshAccess(auth);
+      return api(path, { method, body, retry: false, keepalive });
+    }
+  }
+  const text = await res.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    throw new SpotifyError(res.status, data?.error?.message ?? `erreur ${res.status}`, data?.error?.reason ?? data?.reason ?? null);
+  }
+  return data;
+}
+
+const nextPath = (next) => (next ? next.replace(API, '') : null);
+
+// ── Playlists et titres ──────────────────────────────────────────
+
+export async function getMyPlaylists() {
+  const out = [];
+  let path = '/me/playlists?limit=50';
+  for (let i = 0; i < 6 && path; i++) {
+    const page = await api(path);
+    for (const p of page?.items ?? []) {
+      if (!p?.id) continue;
+      out.push({ id: p.id, name: p.name ?? 'Sans nom', total: p.items?.total ?? p.tracks?.total ?? null });
+    }
+    path = nextPath(page?.next);
+  }
+  return out;
+}
+
+// Titres d'une source, au plus maxPages pages de 50 prises au hasard (une grosse
+// bibliothèque ne coûte pas des dizaines d'appels)
+export async function fetchPool(source, { maxPages = 8 } = {}) {
+  const PAGE = 50;
+  const base = source.type === 'liked' ? '/me/tracks' : `/playlists/${encodeURIComponent(source.id)}/items`;
+  const page = (offset) => api(`${base}?limit=${PAGE}&offset=${offset}&market=from_token`);
+  const first = await page(0);
+  const total = first?.total ?? first?.items?.length ?? 0;
+  let offsets = Array.from({ length: Math.max(0, Math.ceil(total / PAGE) - 1) }, (_, i) => (i + 1) * PAGE);
+  if (offsets.length >= maxPages) offsets = shuffle(offsets).slice(0, maxPages - 1);
+  const rest = await Promise.all(offsets.map(page));
+  return [first, ...rest].flatMap((p) => (p?.items ?? []).map(entryTrack)).filter(Boolean);
+}
+
+// ── Lecture ──────────────────────────────────────────────────────
+
+// L'appareil où Spotify est ouvert : celui qui joue déjà, sinon le téléphone, sinon le premier
+export async function findDevice() {
+  const { devices = [] } = (await api('/me/player/devices')) ?? {};
+  const usable = devices.filter((d) => d.id && !d.is_restricted);
+  return usable.find((d) => d.is_active) ?? usable.find((d) => d.type === 'Smartphone') ?? usable[0] ?? null;
+}
+
+export const playTrack = (deviceId, uri, positionMs) =>
+  api(`/me/player/play?device_id=${encodeURIComponent(deviceId)}`, {
+    method: 'PUT',
+    body: { uris: [uri], position_ms: Math.max(0, Math.round(positionMs)) },
+  });
+
+export const pausePlayback = (deviceId, { keepalive = false } = {}) =>
+  api(`/me/player/pause?device_id=${encodeURIComponent(deviceId)}`, { method: 'PUT', keepalive });

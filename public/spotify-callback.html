@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Connexion à Spotify</title>
+<style>
+  :root { --bg: #0d0d0f; --card: #1c1c1e; --ink: #f2f2f4; --soft: #98989f; --line: #2a2a2d; --accent: #0a84ff; --ok: #30d158; --bad: #ff453a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  main { max-width: 480px; margin: 0 auto; padding: 48px 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  p { margin: 0 0 12px; color: var(--soft); }
+  h1.ok { color: var(--ok); }
+  h1.bad { color: var(--bad); }
+  [hidden] { display: none !important; }
+  a.btn { display: inline-block; margin-top: 4px; padding: 10px 16px; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 600; text-decoration: none; }
+</style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <h1 id="title">Connexion à Spotify…</h1>
+    <p id="text">Un instant.</p>
+    <a class="btn" id="back" href="/?tab=blindtest" hidden>Revenir au planner</a>
+  </div>
+</main>
+<script>
+  // Retour de la page de connexion de Spotify (voir src/data/spotify.js).
+  // Si cette fenêtre partage le stockage de l'appli (ordinateur), elle échange le code
+  // elle-même. Sinon (appli installée sur l'iPhone, fenêtre à part), elle dépose le code
+  // dans Firestore et c'est l'appli, qui garde le vérificateur PKCE, qui l'échange.
+  const FIREBASE_KEY = 'AIzaSyAXdi1h53I67xY4EZ0oHKtI6wtmoXR6hM8';
+  const PROJECT = 'planner-app-83b8b';
+  const PKCE_KEY = 'spotify_pkce';
+  const AUTH_KEY = 'spotify_auth';
+
+  const params = new URLSearchParams(location.search);
+  const code = params.get('code');
+  const state = params.get('state');
+  const error = params.get('error');
+
+  const show = (title, text, kind, back) => {
+    const h = document.getElementById('title');
+    h.textContent = title;
+    h.className = kind || '';
+    document.getElementById('text').textContent = text;
+    document.getElementById('back').hidden = !back;
+  };
+
+  let pending = null;
+  try { pending = JSON.parse(localStorage.getItem(PKCE_KEY)); } catch { pending = null; }
+  const mine = Boolean(pending && state && pending.state === state);
+
+  async function relay(fields) {
+    const url = `https://firestore.googleapis.com/v1/projects/${PROJECT}/databases/(default)/documents/planner/spotify_relay_${encodeURIComponent(state)}?key=${FIREBASE_KEY}`;
+    const res = await fetch(url, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: { ...fields, at: { integerValue: String(Date.now()) } } }),
+    });
+    if (!res.ok) throw new Error(`Firestore ${res.status}`);
+  }
+
+  async function exchange() {
+    const res = await fetch('https://accounts.spotify.com/api/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: pending.redirectUri,
+        client_id: pending.clientId,
+        code_verifier: pending.verifier,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error_description || data.error || `erreur ${res.status}`);
+    localStorage.setItem(AUTH_KEY, JSON.stringify({
+      clientId: pending.clientId,
+      accessToken: data.access_token,
+      refreshToken: data.refresh_token,
+      expiresAt: Date.now() + (data.expires_in || 3600) * 1000,
+    }));
+    localStorage.removeItem(PKCE_KEY);
+  }
+
+  (async () => {
+    if (!state || (!code && !error)) {
+      show('Lien incomplet', 'Relance la connexion depuis l’onglet Blind test du planner.', 'bad', true);
+      return;
+    }
+    if (error) {
+      if (mine) localStorage.removeItem(PKCE_KEY);
+      else await relay({ error: { stringValue: error } }).catch(() => {});
+      show('Connexion annulée', error === 'access_denied' ? 'Spotify n’a pas été relié.' : `Spotify a refusé la connexion (${error}).`, 'bad', true);
+      return;
+    }
+    try {
+      if (mine) {
+        await exchange();
+        show('Spotify est relié', 'Tu peux fermer cette page et revenir au planner.', 'ok', true);
+        setTimeout(() => window.close(), 1200);
+      } else {
+        await relay({ code: { stringValue: code } });
+        show('Presque fini', 'Ferme cette fenêtre (OK ou Terminé, en haut) : le planner termine la connexion tout seul.', 'ok', false);
+      }
+    } catch (e) {
+      show('La connexion a échoué', `${e.message}. Relance-la depuis l’onglet Blind test.`, 'bad', true);
+    }
+  })();
+</script>
+</body>
+</html>

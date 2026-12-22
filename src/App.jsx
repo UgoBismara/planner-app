@@ -15,6 +15,7 @@ import './App.css';
 const MathsBoard = lazy(() => import('./components/Maths/MathsBoard'));
 const SwimBoard = lazy(() => import('./components/Swim/SwimBoard'));
 const RenfoBoard = lazy(() => import('./components/Renfo/RenfoBoard'));
+const BlindTestBoard = lazy(() => import('./components/BlindTest/BlindTestBoard'));
 
 // bar : visible dans la barre du haut sur ordinateur ; primary : dans la barre du bas sur
 // téléphone (4 places). Tous les autres onglets passent dans le menu « Plus ».
@@ -28,6 +29,8 @@ const TABS = [
   { id: 'swim', label: 'Natation', primary: true },
   // Renforcement après la blessure à l'ischio (2026-12-14)
   { id: 'renfo', label: 'Renfo' },
+  // Blind test Spotify à écouter en courant (2026-12-22)
+  { id: 'blindtest', label: 'Blind test' },
   { id: 'maths', label: 'Maths' },
   { id: 'ideas', label: 'Idées' },
   { id: 'quests', label: 'Quêtes' },
@@ -165,6 +168,11 @@ export default function App() {
         {activeTab === 'renfo' && (
           <Suspense fallback={<p className="tab-loading">Chargement…</p>}>
             <RenfoBoard />
+          </Suspense>
+        )}
+        {activeTab === 'blindtest' && (
+          <Suspense fallback={<p className="tab-loading">Chargement…</p>}>
+            <BlindTestBoard />
           </Suspense>
         )}
       </main>

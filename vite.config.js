@@ -28,8 +28,8 @@ export default defineConfig({
       workbox: {
         // Affichage des notifications du téléphone (onglet Aujourd'hui)
         importScripts: ['push-sw.js'],
-        // Page de récupération : jamais remplacée par l'appli
-        navigateFallbackDenylist: [/^\/recuperer/],
+        // Page de récupération et retour de la connexion Spotify : jamais remplacées par l'appli
+        navigateFallbackDenylist: [/^\/recuperer/, /^\/spotify-callback/],
         // Police : seuls les sous-ensembles latins servent au français. Polices KaTeX :
         // l'onglet Maths doit afficher ses formules hors ligne.
         globPatterns: [
