@@ -1,7 +1,8 @@
 // Déroulé d'une partie de blind test mené par le serveur (api/blindtest.js) : la page peut
 // s'endormir (écran verrouillé, autre appli), Spotify continue de jouer sur le téléphone et
-// le serveur lance et coupe chaque extrait. La réponse part en notification ; si le planner
-// est affiché, il la dit aussi à voix haute (BlindTestBoard).
+// le serveur lance chaque extrait. À la fin de l'extrait, la chanson continue pendant la
+// réponse (notification ; dite à voix haute si le planner est affiché, voir BlindTestBoard),
+// puis l'extrait suivant prend sa place.
 //
 // Sans dépendance au navigateur ni à Node : vérifié par scripts/check-blindtest.js.
 import { answerText } from './blindtest.js';
@@ -82,8 +83,10 @@ export async function conduct({ runId, gameAt, deviceId, rounds, first, total, b
     return null;
   };
 
-  const halt = async (reason, index, played, message) => {
-    await put({ phase: 'paused', index, played, reason, message: message ?? null });
+  // detail : la réponse de Spotify, pour comprendre ce qui a coincé
+  const halt = async (reason, index, played, message, detail) => {
+    await call(at('/me/player/pause'), { method: 'PUT' }); // l'extrait précédent jouait encore
+    await put({ phase: 'paused', index, played, reason, message: message ?? null, detail: detail ?? null });
     if (PAUSE_TEXT[reason]) await say('Blind test en pause', message ?? PAUSE_TEXT[reason]);
     return reason;
   };
@@ -98,9 +101,9 @@ export async function conduct({ runId, gameAt, deviceId, rounds, first, total, b
     return res;
   };
   const failure = (res) => {
-    if (res.status === 404) return { reason: 'nodevice' };
-    if (res.status === 401) return { reason: 'token' };
     const msg = res.data?.error?.message;
+    if (res.status === 404) return { reason: 'nodevice', detail: msg ?? 'erreur 404' };
+    if (res.status === 401) return { reason: 'token' };
     return { reason: 'error', message: msg ? `Spotify refuse (« ${msg} »). Touche Reprendre dans le planner.` : null };
   };
 
@@ -120,6 +123,15 @@ export async function conduct({ runId, gameAt, deviceId, rounds, first, total, b
       return before;
     }
 
+    // Mis en pause depuis Spotify pendant la réponse (la musique continuait) : on s'arrête
+    if (k > 0) {
+      const live = await call('/me/player', { method: 'GET' });
+      if (live.status === 204 || (live.status === 200 && live.data?.is_playing === false)) {
+        await put({ phase: 'paused', index, played: index, reason: 'spotify' });
+        return 'spotify';
+      }
+    }
+
     const round = rounds[k];
     const body = { uris: [round.uri], position_ms: Math.max(0, Math.round(round.positionMs)) };
     let play = await call(at('/me/player/play'), { method: 'PUT', body });
@@ -130,7 +142,7 @@ export async function conduct({ runId, gameAt, deviceId, rounds, first, total, b
     }
     if (play.status < 200 || play.status >= 300) {
       const f = failure(play);
-      return halt(f.reason, index, index, f.message);
+      return halt(f.reason, index, index, f.message, f.detail);
     }
     await put({ phase: 'listen', index, played: index, lengthMs: round.lengthMs });
     await sleep(round.lengthMs);
@@ -147,8 +159,9 @@ export async function conduct({ runId, gameAt, deviceId, rounds, first, total, b
       await put({ phase: 'paused', index, played: index, reason: 'spotify' });
       return 'spotify';
     }
-    await call(at('/me/player/pause'), { method: 'PUT' });
-
+    // Pas de pause pendant la réponse : la chanson continue, comme dans un vrai blind test.
+    // Spotify mis en pause à l'arrière-plan s'endort vite sur l'iPhone, et l'extrait
+    // suivant ne trouverait plus le téléphone.
     const heard = playedItem(state.data);
     const answer = heard ? answerText(heard) : null;
     await put({ phase: 'answer', index, played: index + 1, answer });
@@ -157,6 +170,7 @@ export async function conduct({ runId, gameAt, deviceId, rounds, first, total, b
   }
 
   const played = first + rounds.length;
+  await call(at('/me/player/pause'), { method: 'PUT' });
   await put({ phase: 'ended', index: played, played });
   await say('Fin du blind test', `${played} extrait${played > 1 ? 's' : ''}. Reviens sur le planner pour noter ton score.`);
   return 'ended';
@@ -172,6 +186,7 @@ export function liveView(run, gameAt, now) {
     phase: stale ? 'paused' : run.phase,
     reason: stale ? 'lost' : (run.reason ?? null),
     message: run.message ?? null,
+    detail: run.detail ?? null,
     index: Number.isInteger(run.index) ? run.index : 0,
     played: Number.isInteger(run.played) ? run.played : 0,
     lengthMs: run.lengthMs ?? null,

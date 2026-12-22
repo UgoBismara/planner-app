@@ -51,6 +51,7 @@ import { newRunId, requestStop, startRemote, watchLive } from '../../data/blindR
 import {
   keepScreenOn,
   listVoices,
+  playBeep,
   readVoicePref,
   releaseScreen,
   saveVoicePref,
@@ -194,7 +195,7 @@ const VOICE_SAMPLE = { name: 'Alors on danse', artists: ['Stromae'] };
 function VoicePicker() {
   const [voices, setVoices] = useState(listVoices);
   const [pref, setPref] = useState(() => readVoicePref() ?? '');
-  const [status, setStatus] = useState(null); // trying, speaking, done, silent
+  const [status, setStatus] = useState(null); // trying, speaking, done, silent, beep, beep-blocked
   useEffect(() => {
     const synth = window.speechSynthesis;
     if (!synth?.addEventListener) return undefined;
@@ -236,6 +237,22 @@ function VoicePicker() {
           Écouter
         </button>
       </div>
+      <div className="bt-actions">
+        <button
+          type="button"
+          className="bt-link"
+          onClick={async () => setStatus((await playBeep()) ? 'beep' : 'beep-blocked')}
+        >
+          Tester le son (bip)
+        </button>
+      </div>
+      {status === 'beep' && (
+        <p className="bt-hint small">
+          Bip entendu mais pas la voix ? C’est la voix de l’iPhone qui ne passe pas dans le planner. Rien entendu du tout ?
+          Le son du planner est coupé (mode silencieux, volume).
+        </p>
+      )}
+      {status === 'beep-blocked' && <p className="bt-msg error">Le navigateur a refusé de jouer le bip.</p>}
       {status === 'speaking' && <p className="bt-hint small">La voix parle…</p>}
       {status === 'done' && (
         <p className="bt-hint small">
@@ -631,7 +648,9 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
     } else if (view.phase === 'paused') {
       releaseScreen();
       setPhase('paused');
-      if (view.reason === 'nodevice') setMessage({ kind: 'nodevice', text: NO_DEVICE });
+      if (view.reason === 'nodevice') {
+        setMessage({ kind: 'nodevice', text: view.detail ? `${NO_DEVICE} (Spotify : « ${view.detail} »)` : NO_DEVICE });
+      }
       else if (view.reason && view.reason !== 'stop') {
         setMessage({ kind: 'error', text: view.message ?? PAUSED_TEXT[view.reason] ?? PAUSED_TEXT.error });
       }

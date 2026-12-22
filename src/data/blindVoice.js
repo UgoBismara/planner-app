@@ -133,6 +133,47 @@ export async function speechIdle(maxMs = 4000) {
   }
 }
 
+// ── Test du son ──────────────────────────────────────────────────
+// Un bip joué comme un son ordinaire (élément audio), pour distinguer « le planner ne
+// sort aucun son » de « seule la voix ne passe pas »
+let beepSrc = null;
+
+function beepUrl() {
+  if (beepSrc) return beepSrc;
+  const rate = 22050;
+  const n = Math.round(rate * 0.35);
+  const view = new DataView(new ArrayBuffer(44 + n * 2));
+  const text = (at, str) => [...str].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  text(0, 'RIFF');
+  view.setUint32(4, 36 + n * 2, true);
+  text(8, 'WAVEfmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  text(36, 'data');
+  view.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) {
+    const fade = Math.min(1, i / 400, (n - i) / 400);
+    view.setInt16(44 + i * 2, Math.round(Math.sin((2 * Math.PI * 880 * i) / rate) * 0.5 * fade * 32767), true);
+  }
+  beepSrc = URL.createObjectURL(new Blob([view.buffer], { type: 'audio/wav' }));
+  return beepSrc;
+}
+
+// true si le navigateur a accepté de jouer le bip (à appeler dans un toucher)
+export async function playBeep() {
+  try {
+    await new Audio(beepUrl()).play();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // ── Écran allumé ─────────────────────────────────────────────────
 let lock = null;
 

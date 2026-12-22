@@ -267,7 +267,8 @@ const base = { runId: RUN, gameAt: '2026-12-22T10:00:00.000Z', deviceId: 'dev1',
   const { deps, log } = fakeServer();
   const r = await conduct({ ...base, rounds: [round(URI_A), round(URI_B), round(URI_C)], first: 4, budgetMs: 1e9, deps });
   check(r === 'ended', `serveur : partie finie (${r})`);
-  check(log.calls.filter((c) => c === 'PUT /me/player/play').length === 3 && log.calls.filter((c) => c === 'PUT /me/player/pause').length === 3, `serveur : 3 extraits joués puis coupés (${log.calls.join(', ')})`);
+  check(log.calls.filter((c) => c === 'PUT /me/player/play').length === 3, `serveur : 3 extraits joués (${log.calls.join(', ')})`);
+  check(log.calls.filter((c) => c === 'PUT /me/player/pause').length === 1 && log.calls.at(-1) === 'PUT /me/player/pause', `serveur : musique continue pendant les réponses, coupée à la fin (${log.calls.join(', ')})`);
   const answers = log.runs.filter((x) => x.phase === 'answer');
   check(answers.map((x) => x.played).join() === '5,6,7', `serveur : extraits comptés à partir du numéro de départ (${answers.map((x) => x.played)})`);
   check(answers[0].answer === 'C’était Validée, de Booba.', `serveur : réponse d’après ce que Spotify a joué (${answers[0].answer})`);
@@ -298,6 +299,19 @@ const base = { runId: RUN, gameAt: '2026-12-22T10:00:00.000Z', deviceId: 'dev1',
   check(r === 'replaced' && log.runs.length === 1 && log.notes.length === 0, `serveur : partie remplacée (${r}, ${log.runs.length})`);
 }
 {
+  // Mis en pause dans Spotify pendant la réponse : pas d'extrait suivant
+  let paused = false;
+  const { deps, log } = fakeServer({
+    player: () => {
+      const r = { status: 200, data: { is_playing: !paused, item: { name: 'X', artists: [] } } };
+      paused = true; // après la fin du premier extrait
+      return r;
+    },
+  });
+  const r = await conduct({ ...base, rounds: [round(URI_A), round(URI_B)], first: 0, budgetMs: 1e9, deps });
+  check(r === 'spotify' && log.calls.filter((c) => c === 'PUT /me/player/play').length === 1 && log.runs.at(-1).played === 1, `serveur : mis en pause pendant la réponse (${r}, ${log.calls})`);
+}
+{
   const { deps, log } = fakeServer({ player: () => ({ status: 200, data: { is_playing: false } }) });
   const r = await conduct({ ...base, rounds: [round(URI_A)], first: 0, budgetMs: 1e9, deps });
   check(r === 'spotify' && log.runs.at(-1).reason === 'spotify' && log.notes.length === 0, `serveur : mis en pause dans Spotify (${r})`);
@@ -306,6 +320,7 @@ const base = { runId: RUN, gameAt: '2026-12-22T10:00:00.000Z', deviceId: 'dev1',
   const { deps, log } = fakeServer({ play: () => 404 });
   const r = await conduct({ ...base, rounds: [round(URI_A)], first: 3, budgetMs: 1e9, deps });
   check(r === 'nodevice' && log.runs.at(-1).played === 3 && log.notes[0].startsWith('Blind test en pause'), `serveur : Spotify fermé (${r})`);
+  check(log.runs.at(-1).detail === 'Premium required', `serveur : réponse de Spotify gardée (${log.runs.at(-1).detail})`);
 }
 {
   const { deps, log } = fakeServer({ play: (n) => (n === 1 ? 502 : 204) });
