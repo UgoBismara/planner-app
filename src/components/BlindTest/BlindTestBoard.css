@@ -410,6 +410,37 @@
   color: var(--success);
 }
 
+.bt-mark.like[aria-pressed='true'] {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.bt-mark:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.bt-voice {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+}
+
+.bt-voice .bt-field {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.bt-push {
+  display: grid;
+  justify-items: start;
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+}
+
 /* ── Volets repliés ── */
 .bt-fold {
   margin-bottom: 0.6rem;

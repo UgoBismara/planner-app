@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, Pause, Play, X } from 'lucide-react';
+import { Check, Copy, Heart, Pause, Play, X } from 'lucide-react';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
 import {
   BLINDTEST_KEY,
@@ -17,6 +17,7 @@ import {
   percent,
   playedTracks,
   scoreLine,
+  spokenAnswer,
   spokenTitle,
   tally,
   withRecent,
@@ -27,20 +28,35 @@ import {
   AUTH_KEY,
   DASHBOARD_URL,
   SpotifyError,
+  canLike,
   createLoginRequest,
   describeError,
   fetchPool,
   findDevice,
   getMe,
   getMyPlaylists,
+  likedStatus,
   logout,
   openLogin,
   readAuth,
+  pausePlayback,
   readPendingLogin,
   redirectUri,
+  setLiked as saveLike,
   watchLoginRelay,
 } from '../../data/spotify';
-import { createRunner, keepScreenOn, releaseScreen, speak, speechIdle } from '../../data/blindRunner';
+import { ACTIVE, liveView } from '../../data/blindConductor';
+import { newRunId, requestStop, startRemote, watchLive } from '../../data/blindRemote';
+import {
+  keepScreenOn,
+  listVoices,
+  readVoicePref,
+  releaseScreen,
+  saveVoicePref,
+  speak,
+  speechIdle,
+} from '../../data/blindVoice';
+import { currentEndpoint, pushSupport, subscribePush } from '../../data/pushClient';
 import './BlindTestBoard.css';
 
 const LIKED = { type: 'liked' };
@@ -82,9 +98,10 @@ function useSpotifyAuth() {
   return auth;
 }
 
-// Onglet « Blind test » : des extraits de 10 à 15 s joués dans Spotify, la réponse annoncée
-// à voix haute après chacun, puis le score corrigé au retour (voir data/blindtest.js et
-// data/blindRunner.js).
+// Onglet « Blind test » : des extraits de 10 à 15 s joués dans Spotify, la réponse après
+// chacun (à voix haute si le planner est affiché, en notification sinon), puis le score
+// corrigé au retour. Le serveur mène la partie : elle continue écran verrouillé (voir
+// data/blindtest.js, data/blindConductor.js et api/blindtest.js).
 export default function BlindTestBoard() {
   const [raw, setRaw] = useLocalStorage(BLINDTEST_KEY, emptyBlindtest());
   const data = normalizeBlindtest(raw);
@@ -132,7 +149,8 @@ export default function BlindTestBoard() {
       {data.sessions.length > 0 && !data.game && <History sessions={data.sessions} />}
       {data.clientId && !data.game && (
         <details className="bt-fold">
-          <summary>Réglages Spotify</summary>
+          <summary>Réglages : voix et Spotify</summary>
+          <VoicePicker />
           {connected ? <LinkedAccount /> : <p>Spotify n’est pas encore relié sur cet appareil.</p>}
           <div className="bt-actions">
             {connected && (
@@ -154,6 +172,58 @@ export default function BlindTestBoard() {
         </details>
       )}
     </div>
+  );
+}
+
+const VOICE_SAMPLE = { name: 'Alors on danse', artists: ['Stromae'] };
+
+// La voix qui dit les réponses, choisie pour cet appareil (les voix diffèrent d'un appareil
+// à l'autre) ; par défaut la plus naturelle (voir voiceScore)
+function VoicePicker() {
+  const [voices, setVoices] = useState(listVoices);
+  const [pref, setPref] = useState(() => readVoicePref() ?? '');
+  useEffect(() => {
+    const synth = window.speechSynthesis;
+    if (!synth?.addEventListener) return undefined;
+    const sync = () => setVoices(listVoices());
+    synth.addEventListener('voiceschanged', sync);
+    return () => synth.removeEventListener?.('voiceschanged', sync);
+  }, []);
+  if (!window.speechSynthesis) return <p>Ce navigateur ne sait pas parler : la réponse s’affichera seulement.</p>;
+
+  const listen = () => speak(spokenAnswer(VOICE_SAMPLE, 0));
+  const choose = (uri) => {
+    saveVoicePref(uri);
+    setPref(uri);
+    listen(); // dans le toucher : l'iPhone ne parle qu'après un geste
+  };
+  const chosen = voices.some((v) => v.voiceURI === pref) ? pref : '';
+
+  return (
+    <>
+      <div className="bt-voice">
+        <label className="bt-field">
+          <span>Voix des réponses</span>
+          <select value={chosen} onChange={(e) => choose(e.target.value)}>
+            <option value="">Automatique{voices[0] ? ` (${voices[0].name})` : ''}</option>
+            {voices.map((v) => (
+              <option key={v.voiceURI} value={v.voiceURI}>
+                {v.name} · {v.lang}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" className="bt-btn" onClick={listen}>
+          <Play size={16} aria-hidden="true" />
+          Écouter
+        </button>
+      </div>
+      <p className="bt-hint small">
+        Sur l’iPhone, des voix plus naturelles se téléchargent dans Réglages › Accessibilité › Contenu énoncé › Voix ›
+        Français : prends-en une « améliorée » ou « premium », puis rouvre le planner. Si elle n’apparaît pas ici, c’est
+        que Safari ne la propose pas aux pages web.
+      </p>
+    </>
   );
 }
 
@@ -411,27 +481,84 @@ function Prepare({ data, update, result, onDismissResult, onStart }) {
       </div>
       {error && <p className="bt-msg error">{error}</p>}
       <p className="bt-hint small">
-        Ouvre d’abord Spotify sur ton téléphone. Pendant la partie, garde le planner affiché : l’écran reste allumé.
+        Ouvre d’abord Spotify sur ton téléphone. Planner affiché, la voix dit la réponse ; écran verrouillé ou dans une
+        autre appli, la partie continue et la réponse arrive en notification.
       </p>
+      <PushOffer />
     </>
   );
 }
 
+// Les réponses écran verrouillé passent par les notifications de cet appareil
+function PushOffer() {
+  const [state, setState] = useState('checking'); // checking, on, off, busy, failed
+  const support = pushSupport();
+  useEffect(() => {
+    let alive = true;
+    currentEndpoint().then((e) => alive && setState(e ? 'on' : 'off'));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (state === 'checking' || state === 'on') return null;
+  if (support === 'ios-install') {
+    return (
+      <p className="bt-hint small">
+        Pour recevoir les réponses écran verrouillé, ajoute le planner à l’écran d’accueil (Partager › Sur l’écran
+        d’accueil) et lance-le depuis là.
+      </p>
+    );
+  }
+  if (support !== 'ok') return <p className="bt-hint small">Ce navigateur ne reçoit pas de notifications : garde le planner affiché.</p>;
+  const enable = async () => {
+    setState('busy');
+    try {
+      await subscribePush();
+      setState('on');
+    } catch {
+      setState('failed');
+    }
+  };
+  return (
+    <div className="bt-push">
+      <p className="bt-hint small">Les notifications sont coupées sur cet appareil : écran verrouillé, tu n’aurais pas la réponse.</p>
+      <button type="button" className="bt-btn" onClick={enable} disabled={state === 'busy'}>
+        Activer les notifications
+      </button>
+      {state === 'failed' && (
+        <p className="bt-msg error">Notifications refusées. Autorise-les dans les réglages de l’iPhone (Notifications › Planner).</p>
+      )}
+    </div>
+  );
+}
+
 // ── Pendant la course ────────────────────────────────────────────
+const PAUSED_TEXT = {
+  token: 'Partie en pause : la connexion à Spotify a expiré (elle dure une heure). Touche Reprendre.',
+  spotify: 'Partie en pause : Spotify a été mis en pause. Touche Reprendre pour continuer.',
+  lost: 'La partie s’est interrompue : le serveur du planner ne répond plus. Touche Reprendre.',
+  error: 'Spotify ne répond plus. Touche Reprendre.',
+};
+
+// Le serveur mène la partie (api/blindtest.js) ; cette page la suit dans Firestore, dit la
+// réponse quand elle est affichée, et sert de télécommande (Trouvé, Pause, Terminer)
 function GameScreen({ game, update, autostart, onAutostarted }) {
   const [phase, setPhase] = useState(autostart ? 'starting' : 'paused'); // starting, listen, answer, paused
-  const [step, setStep] = useState({ index: game.played, lengthMs: null, startedAt: null });
+  const [step, setStep] = useState({ index: game.played, lengthMs: null, at: null, elapsed: 0 });
   const [message, setMessage] = useState(null); // { kind: 'error' | 'nodevice', text }
   const [device, setDevice] = useState(null);
-  const runnerRef = useRef(null);
+  const [noPush, setNoPush] = useState(false);
+  const runRef = useRef(null); // la partie du serveur suivie ici
+  const deviceRef = useRef(null); // l'appareil Spotify, pour mettre en pause tout de suite
+  const spokenRef = useRef(null); // dernière réponse dite (« runId:numéro »)
+  const lastRunRef = useRef(null);
+  const playedRef = useRef(game.played);
   const aliveRef = useRef(true);
   const startedRef = useRef(false);
 
-  const stopRunner = (opts) => {
-    runnerRef.current?.stop(opts);
-    runnerRef.current = null;
-    releaseScreen();
-  };
+  useEffect(() => {
+    playedRef.current = game.played;
+  }, [game.played]);
 
   const finish = () =>
     update((d) => {
@@ -439,6 +566,70 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
       if (d.game.played === 0) return { ...d, game: null }; // rien d'entendu : rien à noter
       return { ...d, game: { ...d.game, finished: true } };
     });
+
+  // Ce que dit le serveur : avancement, réponse à dire, pause, fin
+  const apply = (view) => {
+    if (!view || !aliveRef.current) return;
+    if (runRef.current && view.runId !== runRef.current) return; // une partie précédente
+    runRef.current = view.runId;
+    if (view.deviceId) deviceRef.current = view.deviceId;
+    if (view.played > playedRef.current) {
+      playedRef.current = view.played;
+      const { played } = view;
+      update((d) =>
+        d.game && d.game.at === game.at && d.game.played < played ? { ...d, game: { ...d.game, played } } : d,
+      );
+    }
+    const fresh = Date.now() - view.at < 10_000;
+    const visible = document.visibilityState === 'visible';
+    if (view.phase === 'starting' || view.phase === 'listen') {
+      setPhase(view.phase);
+      // Rattrape un extrait déjà commencé (planner rouvert en pleine partie)
+      const elapsed = view.lengthMs ? Math.min(view.lengthMs, Math.max(0, Date.now() - view.at)) : 0;
+      setStep({ index: view.index, lengthMs: view.lengthMs, at: view.at, elapsed });
+      setMessage(null);
+    } else if (view.phase === 'answer') {
+      setPhase('answer');
+      setStep({ index: view.index, lengthMs: null, at: view.at, elapsed: 0 });
+      const key = `${view.runId}:${view.index}`;
+      const track = game.tracks[view.index];
+      if (track && fresh && visible && spokenRef.current !== key) {
+        spokenRef.current = key;
+        speak(spokenAnswer(track, view.index));
+      }
+    } else if (view.phase === 'paused') {
+      releaseScreen();
+      setPhase('paused');
+      if (view.reason === 'nodevice') setMessage({ kind: 'nodevice', text: NO_DEVICE });
+      else if (view.reason && view.reason !== 'stop') {
+        setMessage({ kind: 'error', text: view.message ?? PAUSED_TEXT[view.reason] ?? PAUSED_TEXT.error });
+      }
+    } else if (view.phase === 'ended') {
+      releaseScreen();
+      if (fresh && visible) speak('Fin du blind test. Bravo !');
+      finish();
+    }
+  };
+
+  // Suit la partie dans Firestore ; un serveur muet trop longtemps : partie interrompue
+  useEffect(() => {
+    aliveRef.current = true;
+    const stop = watchLive((run) => {
+      lastRunRef.current = run;
+      apply(liveView(run, game.at, Date.now()));
+    });
+    const timer = setInterval(() => {
+      const view = liveView(lastRunRef.current, game.at, Date.now());
+      if (view?.reason === 'lost' && (!runRef.current || view.runId === runRef.current)) apply(view);
+    }, 5000);
+    return () => {
+      aliveRef.current = false;
+      stop();
+      clearInterval(timer);
+      releaseScreen();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Lance les extraits à partir de fromIndex sur l'appareil où Spotify est ouvert
   const begin = async (fromIndex) => {
@@ -453,35 +644,11 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
         return;
       }
       setDevice(target.name);
-      const runner = createRunner({
-        tracks: game.tracks,
-        start: fromIndex,
-        deviceId: target.id,
-        onChange: (s) => {
-          if (!aliveRef.current) return;
-          setPhase(s.phase);
-          setStep(s);
-        },
-        onPlayed: (i) =>
-          update((d) => (d.game ? { ...d, game: { ...d.game, played: Math.max(d.game.played, i + 1) } } : d)),
-        onEnd: () => {
-          runnerRef.current = null;
-          releaseScreen();
-          speak('Fin du blind test. Bravo !');
-          finish();
-        },
-        onError: (e) => {
-          runnerRef.current = null;
-          releaseScreen();
-          if (!aliveRef.current) return;
-          setPhase('paused');
-          // 404 : le téléphone a quitté Spotify Connect (appli fermée)
-          const lost = e instanceof SpotifyError && e.status === 404;
-          setMessage(lost ? { kind: 'nodevice', text: NO_DEVICE } : { kind: 'error', text: errorText(e) });
-        },
-      });
-      runnerRef.current = runner;
-      runner.start();
+      deviceRef.current = target.id;
+      const runId = newRunId();
+      runRef.current = runId;
+      const push = await startRemote({ game, from: fromIndex, deviceId: target.id, runId });
+      if (aliveRef.current) setNoPush(!push);
     } catch (e) {
       if (!aliveRef.current) return;
       releaseScreen();
@@ -490,39 +657,12 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
     }
   };
 
-  // Quitter l'onglet arrête la partie (la musique se met en pause)
-  useEffect(() => {
-    aliveRef.current = true;
-    return () => {
-      aliveRef.current = false;
-      runnerRef.current?.stop();
-      runnerRef.current = null;
-      releaseScreen();
-    };
-  }, []);
-
   useEffect(() => {
     if (!autostart || startedRef.current) return;
     startedRef.current = true;
     onAutostarted();
     begin(game.played);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Écran éteint ou autre appli : sans la page, plus personne ne donne le tempo
-  useEffect(() => {
-    const onVisibility = () => {
-      if (document.visibilityState !== 'hidden' || !runnerRef.current) return;
-      runnerRef.current.stop({ keepalive: true });
-      runnerRef.current = null;
-      setPhase('paused');
-      setMessage({
-        kind: 'error',
-        text: 'Partie en pause : l’écran s’est éteint ou tu as quitté le planner. Il doit rester affiché pendant la partie.',
-      });
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
   const resume = () => {
@@ -533,14 +673,22 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
     begin(game.played);
   };
 
+  // Le serveur s'arrête au prochain point de contrôle ; la musique, elle, s'arrête tout de suite
+  const halt = () => {
+    if (runRef.current) requestStop(runRef.current);
+    if (deviceRef.current) pausePlayback(deviceRef.current).catch(() => {});
+    window.speechSynthesis?.cancel();
+    releaseScreen();
+  };
+
   const pause = () => {
-    stopRunner();
+    halt();
     setPhase('paused');
     setMessage(null);
   };
 
   const end = () => {
-    stopRunner();
+    halt();
     finish();
   };
 
@@ -553,7 +701,7 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
       return { ...d, game: { ...d.game, results } };
     });
 
-  const playing = phase === 'listen' || phase === 'answer';
+  const playing = ACTIVE.includes(phase) && phase !== 'starting';
   const index = phase === 'paused' ? game.played : step.index;
   const track = game.tracks[step.index];
   const isFound = Boolean(track && game.results[track.id] === FOUND);
@@ -568,7 +716,12 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
           <>
             <p className="bt-phase">Écoute…</p>
             <div className="bt-progress">
-              {step.startedAt && <span key={step.startedAt} style={{ animationDuration: `${step.lengthMs}ms` }} />}
+              {step.at && step.lengthMs && (
+                <span
+                  key={step.at}
+                  style={{ animationDuration: `${step.lengthMs}ms`, animationDelay: `-${step.elapsed}ms` }}
+                />
+              )}
             </div>
           </>
         )}
@@ -624,6 +777,13 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
           )}
         </p>
       )}
+      {playing && (
+        <p className="bt-hint small">
+          {noPush
+            ? 'Notifications coupées sur cet appareil : écran verrouillé, la partie continue mais sans la réponse. Garde le planner affiché pour l’entendre.'
+            : 'Tu peux verrouiller l’écran : la partie continue et la réponse arrive en notification. Tu cocheras tes trouvés au retour.'}
+        </p>
+      )}
     </>
   );
 }
@@ -632,6 +792,36 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
 function Review({ game, sessions, update, onSaved }) {
   const played = playedTracks(game);
   const { heard, found } = tally(game);
+  // Titres likés : uri → oui / non (null : pas encore lu)
+  const [liked, setLiked] = useState(null);
+  const [likeError, setLikeError] = useState(null);
+  const [needsAuth, setNeedsAuth] = useState(() => canLike() === false);
+
+  useEffect(() => {
+    let alive = true;
+    likedStatus(playedTracks(game).map((t) => t.uri)).then(
+      (m) => alive && setLiked(m),
+      () => alive && setLiked(new Map()),
+    );
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const toggleLike = async (t) => {
+    const next = !liked?.get(t.uri);
+    setLikeError(null);
+    setLiked((m) => new Map(m ?? []).set(t.uri, next));
+    try {
+      await saveLike(t.uri, next);
+    } catch (e) {
+      setLiked((m) => new Map(m ?? []).set(t.uri, !next));
+      // 403 : relié avant que le planner demande l'autorisation d'ajouter aux titres likés
+      if (e instanceof SpotifyError && e.status === 403) setNeedsAuth(true);
+      else setLikeError(errorText(e));
+    }
+  };
 
   const toggle = (id) =>
     update((d) => {
@@ -662,7 +852,22 @@ function Review({ game, sessions, update, onSaved }) {
   return (
     <>
       <p className="bt-lead">{scoreLine({ found, heard })}</p>
-      <p className="bt-hint">Corrige si besoin : touche les titres que tu avais trouvés.</p>
+      <p className="bt-hint">
+        Corrige si besoin : touche ✓ pour les titres que tu avais trouvés
+        {needsAuth ? '.' : ', et le cœur pour en ajouter à tes titres likés.'}
+      </p>
+      {needsAuth && (
+        <div className="bt-push">
+          <p className="bt-hint small">
+            Pour ajouter des titres à tes titres likés, Spotify doit donner une autorisation de plus : relie Spotify à
+            nouveau (ta partie est gardée).
+          </p>
+          <button type="button" className="bt-btn" onClick={logout}>
+            Relier Spotify à nouveau
+          </button>
+        </div>
+      )}
+      {likeError && <p className="bt-msg error">{likeError}</p>}
       <ol className="bt-tracks">
         {played.map((t, i) => {
           const on = game.results[t.id] === FOUND;
@@ -681,15 +886,29 @@ function Review({ game, sessions, update, onSaved }) {
                   {t.year ? ` · ${t.year}` : ''}
                 </span>
               </span>
-              <button
-                type="button"
-                className="bt-mark found"
-                aria-pressed={on}
-                aria-label={`Trouvé : ${t.name}`}
-                onClick={() => toggle(t.id)}
-              >
-                <Check size={18} />
-              </button>
+              <span className="bt-marks">
+                {!needsAuth && (
+                  <button
+                    type="button"
+                    className="bt-mark like"
+                    aria-pressed={Boolean(liked?.get(t.uri))}
+                    aria-label={`Titres likés : ${t.name}`}
+                    disabled={liked === null}
+                    onClick={() => toggleLike(t)}
+                  >
+                    <Heart size={18} fill={liked?.get(t.uri) ? 'currentColor' : 'none'} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="bt-mark found"
+                  aria-pressed={on}
+                  aria-label={`Trouvé : ${t.name}`}
+                  onClick={() => toggle(t.id)}
+                >
+                  <Check size={18} />
+                </button>
+              </span>
             </li>
           );
         })}

@@ -1,5 +1,6 @@
 // Importé par le service worker généré (vite-plugin-pwa, workbox.importScripts) :
-// affiche les notifications envoyées par api/notify.js et ouvre l'appli au toucher.
+// affiche les notifications envoyées par api/notify.js et api/blindtest.js, et ouvre
+// l'appli au toucher.
 self.addEventListener('push', (event) => {
   let data = {};
   try {
@@ -8,13 +9,25 @@ self.addEventListener('push', (event) => {
     data = { body: event.data ? event.data.text() : '' };
   }
   event.waitUntil(
-    self.registration.showNotification(data.title || 'Planner', {
-      body: data.body || '',
-      icon: '/pwa-192x192.png',
-      badge: '/pwa-64x64.png',
-      tag: data.kind || 'planner',
-      data: { url: data.url || '/' },
-    }),
+    (async () => {
+      // replace : les notifications précédentes de ce genre s'effacent (blind test : seule
+      // la dernière réponse reste sur l'écran verrouillé, et chacune sonne)
+      if (data.replace) {
+        try {
+          const old = await self.registration.getNotifications();
+          old.filter((n) => n.tag?.startsWith(data.replace)).forEach((n) => n.close());
+        } catch {
+          // getNotifications absent : elles s'empilent
+        }
+      }
+      await self.registration.showNotification(data.title || 'Planner', {
+        body: data.body || '',
+        icon: '/pwa-192x192.png',
+        badge: '/pwa-64x64.png',
+        tag: data.tag || data.kind || 'planner',
+        data: { url: data.url || '/' },
+      });
+    })(),
   );
 });
 

@@ -1,6 +1,6 @@
 // Vérifie la logique du blind test avant de la livrer : lecture des titres reçus de
 // Spotify, tirage (pas de doublon, titres récents évités, artistes répartis), extraits,
-// annonces, score et record.
+// annonces, voix, score, record, et partie menée par le serveur (Spotify simulé).
 // Usage : npm run check:blindtest
 import {
   EXCERPT_MAX_MS,
@@ -24,12 +24,15 @@ import {
   randomPageOffset,
   scoreLine,
   sourceName,
+  spokenAnswer,
   spokenTitle,
   tally,
   toTrack,
   withRecent,
   withSession,
 } from '../src/data/blindtest.js';
+import { answerGapMs, checkStart, conduct, liveView, STALE_MS } from '../src/data/blindConductor.js';
+import { frenchVoices, voiceScore } from '../src/data/blindVoice.js';
 
 const errors = [];
 const check = (cond, message) => {
@@ -193,6 +196,148 @@ const kept = withSession(detailed, { ...s(1, 1), tracks: [{ id: 'y' }] });
 check(kept.filter((x) => x.tracks).length === 10 && kept[0].tracks && !kept[12].tracks, 'détail gardé pour les 10 dernières parties');
 check(kept[12].found === detailed[11].found, 'résumé gardé pour les anciennes parties');
 
+// ── Annonce variée ──
+check(spokenAnswer({ name: 'Validée', artists: ['Booba'] }, 0) === 'C’était Validée, de Booba.', 'annonce variée : première');
+check(spokenAnswer({ name: 'X (Remix)', artists: ['A'] }, 1) === 'Tu écoutais X, de A.', `annonce variée : deuxième (${spokenAnswer({ name: 'X (Remix)', artists: ['A'] }, 1)})`);
+check(spokenAnswer({ name: 'X', artists: [] }, -1).endsWith(' X.'), 'annonce variée : numéro négatif, sans artiste');
+
+// ── Choix de la voix ──
+const voices = [
+  { name: 'Samantha', lang: 'en-US', localService: true },
+  { name: 'Grandma (French (France))', lang: 'fr-FR', localService: true },
+  { name: 'Thomas', lang: 'fr-FR', localService: true },
+  { name: 'Amélie', lang: 'fr-CA', localService: true },
+  { name: 'Audrey (Enhanced)', lang: 'fr-FR', localService: true },
+  { name: 'Google français', lang: 'fr-FR', localService: false },
+  { name: 'Marie (Premium)', lang: 'fr-FR', localService: true },
+  { name: 'Microsoft Denise Online (Natural) - French (France)', lang: 'fr-FR', localService: false },
+];
+const ranked = frenchVoices(voices).map((v) => v.name);
+check(!ranked.includes('Samantha'), 'voix : seulement en français');
+check(ranked[0] === 'Marie (Premium)', `voix : premium d’abord (${ranked.join(', ')})`);
+check(ranked.indexOf('Audrey (Enhanced)') < ranked.indexOf('Thomas'), 'voix : améliorée avant standard');
+check(ranked.indexOf('Google français') < ranked.indexOf('Thomas'), 'voix : Google avant standard');
+check(ranked.indexOf('Thomas') < ranked.indexOf('Amélie'), 'voix : France avant Canada');
+check(ranked.at(-1).startsWith('Grandma'), 'voix : voix gadget en dernier');
+check(voiceScore({ name: 'x', lang: 'de-DE' }) < 0, 'voix : autre langue écartée');
+
+// ── Partie menée par le serveur ──
+const URI_A = 'spotify:track:' + 'a'.repeat(22);
+const URI_B = 'spotify:track:' + 'b'.repeat(22);
+const URI_C = 'spotify:track:' + 'c'.repeat(22);
+const RUN = '0123456789abcdef01234567';
+const round = (uri, lengthMs = 12000) => ({ uri, positionMs: 61234.6, lengthMs });
+
+// Spotify et Firestore simulés, horloge virtuelle
+function fakeServer({ play = () => 204, player = () => ({ status: 200, data: { is_playing: true, item: { name: 'Validée', artists: [{ name: 'Booba' }] } } }), control = () => ({ runId: RUN, stop: null }), chainFails = false } = {}) {
+  const log = { calls: [], runs: [], notes: [], chained: null };
+  let t = 1_000_000;
+  const deps = {
+    now: () => t,
+    sleep: async (ms) => {
+      t += ms;
+    },
+    spotify: async (path, { method } = {}) => {
+      log.calls.push(`${method} ${path.split('?')[0]}`);
+      if (path.startsWith('/me/player/play')) {
+        const status = play(log.calls.filter((c) => c.includes('/play')).length);
+        return { status, data: status >= 400 ? { error: { message: 'Premium required' } } : null };
+      }
+      if (method === 'GET') return player(t);
+      return { status: 204, data: null };
+    },
+    control: async () => control(log),
+    report: async (r) => {
+      log.runs.push(r);
+    },
+    notify: async (title, body) => {
+      log.notes.push(`${title} | ${body}`);
+    },
+    chain: async (state) => {
+      if (chainFails) throw new Error('relais');
+      log.chained = state;
+    },
+  };
+  return { deps, log };
+}
+const base = { runId: RUN, gameAt: '2026-12-22T10:00:00.000Z', deviceId: 'dev1', total: 10 };
+
+{
+  const { deps, log } = fakeServer();
+  const r = await conduct({ ...base, rounds: [round(URI_A), round(URI_B), round(URI_C)], first: 4, budgetMs: 1e9, deps });
+  check(r === 'ended', `serveur : partie finie (${r})`);
+  check(log.calls.filter((c) => c === 'PUT /me/player/play').length === 3 && log.calls.filter((c) => c === 'PUT /me/player/pause').length === 3, `serveur : 3 extraits joués puis coupés (${log.calls.join(', ')})`);
+  const answers = log.runs.filter((x) => x.phase === 'answer');
+  check(answers.map((x) => x.played).join() === '5,6,7', `serveur : extraits comptés à partir du numéro de départ (${answers.map((x) => x.played)})`);
+  check(answers[0].answer === 'C’était Validée, de Booba.', `serveur : réponse d’après ce que Spotify a joué (${answers[0].answer})`);
+  check(log.runs.at(-1).phase === 'ended' && log.runs.at(-1).played === 7, 'serveur : fin écrite');
+  check(log.notes.length === 4 && log.notes[0] === 'Extrait 5 | C’était Validée, de Booba.' && log.notes[3].startsWith('Fin du blind test'), `serveur : notifications (${log.notes.join(' / ')})`);
+  check(log.runs.every((x) => x.runId === RUN && x.gameAt === base.gameAt && !('token' in x)), 'serveur : avancement sans jeton');
+}
+{
+  const { deps, log } = fakeServer();
+  const r = await conduct({ ...base, rounds: [round(URI_A, 15000), round(URI_B, 15000), round(URI_C, 15000)], first: 0, budgetMs: 30000, deps });
+  check(r === 'chained' && log.chained?.first === 2 && log.chained.rounds.length === 1 && log.chained.rounds[0].uri === URI_C, `serveur : relais passé le temps imparti (${r}, ${JSON.stringify(log.chained)})`);
+}
+{
+  const { deps, log } = fakeServer({ chainFails: true });
+  const r = await conduct({ ...base, rounds: [round(URI_A, 15000), round(URI_B, 15000), round(URI_C, 15000)], first: 0, budgetMs: 30000, deps });
+  check(r === 'error' && log.runs.at(-1).phase === 'paused' && log.notes.at(-1).startsWith('Blind test en pause'), `serveur : relais en échec (${r})`);
+}
+{
+  // Pause depuis le planner pendant le premier extrait
+  const { deps, log } = fakeServer({ control: (l) => ({ runId: RUN, stop: l.calls.length ? RUN : null }) });
+  const r = await conduct({ ...base, rounds: [round(URI_A), round(URI_B)], first: 0, budgetMs: 1e9, deps });
+  check(r === 'stop' && !log.calls.includes('PUT /me/player/pause') && log.runs.at(-1).reason === 'stop' && log.notes.length === 0, `serveur : arrêt demandé (${r}, ${log.calls})`);
+}
+{
+  // Une autre partie a pris la place : celle-ci se tait
+  const { deps, log } = fakeServer({ control: (l) => ({ runId: l.calls.length ? 'ffffffffffffffffffffffff' : RUN, stop: null }) });
+  const r = await conduct({ ...base, rounds: [round(URI_A), round(URI_B)], first: 0, budgetMs: 1e9, deps });
+  check(r === 'replaced' && log.runs.length === 1 && log.notes.length === 0, `serveur : partie remplacée (${r}, ${log.runs.length})`);
+}
+{
+  const { deps, log } = fakeServer({ player: () => ({ status: 200, data: { is_playing: false } }) });
+  const r = await conduct({ ...base, rounds: [round(URI_A)], first: 0, budgetMs: 1e9, deps });
+  check(r === 'spotify' && log.runs.at(-1).reason === 'spotify' && log.notes.length === 0, `serveur : mis en pause dans Spotify (${r})`);
+}
+{
+  const { deps, log } = fakeServer({ play: () => 404 });
+  const r = await conduct({ ...base, rounds: [round(URI_A)], first: 3, budgetMs: 1e9, deps });
+  check(r === 'nodevice' && log.runs.at(-1).played === 3 && log.notes[0].startsWith('Blind test en pause'), `serveur : Spotify fermé (${r})`);
+}
+{
+  const { deps, log } = fakeServer({ play: (n) => (n === 1 ? 502 : 204) });
+  const r = await conduct({ ...base, rounds: [round(URI_A)], first: 0, budgetMs: 1e9, deps });
+  check(r === 'ended' && log.calls.filter((c) => c === 'PUT /me/player/play').length === 2, `serveur : Spotify réessayé une fois (${r})`);
+}
+{
+  const { deps } = fakeServer({ play: () => 401 });
+  check((await conduct({ ...base, rounds: [round(URI_A)], first: 0, budgetMs: 1e9, deps })) === 'token', 'serveur : jeton expiré');
+}
+{
+  const { deps, log } = fakeServer({ play: () => 403 });
+  const r = await conduct({ ...base, rounds: [round(URI_A)], first: 0, budgetMs: 1e9, deps });
+  check(r === 'error' && /Premium required/.test(log.runs.at(-1).message), `serveur : refus de Spotify expliqué (${log.runs.at(-1).message})`);
+}
+check(answerGapMs('') === 3000 && answerGapMs('x'.repeat(500)) === 7000, 'serveur : silence après la réponse borné');
+
+const startBody = { token: 'x'.repeat(200), deviceId: 'dev1', runId: RUN, gameAt: base.gameAt, first: 0, rounds: [round(URI_A)], push: 'https://web.push.apple.com/abc' };
+check(checkStart(startBody) === null, `départ : valide (${checkStart(startBody)})`);
+check(checkStart({ ...startBody, rounds: [{ ...round(URI_A), uri: 'spotify:album:x' }] }), 'départ : uri refusée');
+check(checkStart({ ...startBody, rounds: [round(URI_A, 30000)] }), 'départ : extrait trop long refusé');
+check(checkStart({ ...startBody, runId: 'abc' }), 'départ : identifiant de partie refusé');
+check(checkStart({ ...startBody, push: 'http://x' }), 'départ : abonnement refusé');
+check(checkStart({ ...startBody, rounds: Array(201).fill(round(URI_A)) }), 'départ : trop d’extraits refusé');
+check(checkStart({ ...startBody, token: '' }), 'départ : sans jeton refusé');
+
+const at = 5_000_000;
+const live = { runId: RUN, gameAt: base.gameAt, phase: 'listen', index: 2, played: 2, lengthMs: 12000, at };
+check(liveView(live, base.gameAt, at + 1000).phase === 'listen', 'suivi : extrait en cours');
+check(liveView(live, base.gameAt, at + STALE_MS + 1).reason === 'lost', 'suivi : serveur muet');
+check(liveView({ ...live, phase: 'ended' }, base.gameAt, at + STALE_MS * 10).phase === 'ended', 'suivi : fin jamais périmée');
+check(liveView(live, 'autre partie', at) === null && liveView(null, base.gameAt, at) === null, 'suivi : autre partie ignorée');
+
 // ── Données stockées abîmées ──
 const n = normalizeBlindtest({ sessions: 'x', recent: null, game: { tracks: 'x' } });
 check(Array.isArray(n.sessions) && Array.isArray(n.recent) && n.game === null, 'normalize');
@@ -206,4 +351,4 @@ if (errors.length) {
   console.error(`✗ ${errors.length} problème(s) :\n- ${errors.join('\n- ')}`);
   process.exit(1);
 }
-console.log('✓ Blind test : lecture des titres, tirage, extraits, annonces, score et record OK');
+console.log('✓ Blind test : lecture des titres, tirage, extraits, annonces, voix, score, record et partie menée par le serveur OK');

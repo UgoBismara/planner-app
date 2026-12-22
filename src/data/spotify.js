@@ -32,6 +32,7 @@ const SCOPES = [
   'playlist-read-private',
   'playlist-read-collaborative',
   'user-library-read',
+  'user-library-modify', // ajouter aux titres likés à la fin d'une partie
   'user-read-playback-state',
   'user-modify-playback-state',
 ].join(' ');
@@ -85,6 +86,7 @@ function saveTokens(data, clientId, previous = null) {
     accessToken: data.access_token,
     refreshToken: data.refresh_token ?? previous?.refreshToken,
     expiresAt: Date.now() + (data.expires_in ?? 3600) * 1000,
+    scope: data.scope ?? previous?.scope ?? null, // autorisations accordées (inconnues avant le 22/12)
   };
   window.localStorage.setItem(AUTH_KEY, JSON.stringify(auth));
   announce();
@@ -216,6 +218,15 @@ async function accessToken() {
   return (await refreshAccess(auth)).accessToken;
 }
 
+// Jeton confié au serveur pour une partie (api/blindtest.js) : renouvelé s'il expire dans
+// moins de minMs, pour tenir le plus longtemps possible (Spotify le donne pour 1 h)
+export async function freshAccessToken(minMs = 50 * 60_000) {
+  const auth = readAuth();
+  if (!auth) throw new SpotifyError(401, 'non relié', 'auth');
+  if (auth.expiresAt - Date.now() > minMs) return auth.accessToken;
+  return (await refreshAccess(auth)).accessToken;
+}
+
 // keepalive : la requête part même si la page se ferme (pause quand l'écran s'éteint)
 export async function api(path, { method = 'GET', body, retry = true, keepalive = false } = {}) {
   const token = await accessToken();
@@ -257,6 +268,32 @@ export async function getMe() {
   const me = await api('/me');
   return { id: me?.id ?? '', name: me?.display_name || me?.id || '' };
 }
+
+// ── Titres likés ─────────────────────────────────────────────────
+// Depuis février 2026 : /me/library (uris, 40 au plus par appel) remplace /me/tracks pour
+// ajouter, retirer et vérifier.
+export const LIKE_SCOPE = 'user-library-modify';
+
+// true / false : l'autorisation d'ajouter aux titres likés est (n'est pas) accordée ;
+// null : inconnu (relié avant que le planner garde la liste des autorisations)
+export function canLike() {
+  const scope = readAuth()?.scope;
+  return scope == null ? null : scope.split(' ').includes(LIKE_SCOPE);
+}
+
+// uri → déjà liké ou non
+export async function likedStatus(uris) {
+  const out = new Map();
+  for (let i = 0; i < uris.length; i += 40) {
+    const chunk = uris.slice(i, i + 40);
+    const flags = await api(`/me/library/contains?uris=${encodeURIComponent(chunk.join(','))}`);
+    chunk.forEach((u, k) => out.set(u, Boolean(flags?.[k])));
+  }
+  return out;
+}
+
+export const setLiked = (uri, liked) =>
+  api(`/me/library?uris=${encodeURIComponent(uri)}`, { method: liked ? 'PUT' : 'DELETE' });
 
 export async function getMyPlaylists() {
   const out = [];

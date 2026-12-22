@@ -1,0 +1,174 @@
+// Déroulé d'une partie de blind test mené par le serveur (api/blindtest.js) : la page peut
+// s'endormir (écran verrouillé, autre appli), Spotify continue de jouer sur le téléphone et
+// le serveur lance et coupe chaque extrait. La réponse part en notification ; si le planner
+// est affiché, il la dit aussi à voix haute (BlindTestBoard).
+//
+// Sans dépendance au navigateur ni à Node : vérifié par scripts/check-blindtest.js.
+import { answerText } from './blindtest.js';
+
+export const LIVE_DOC = 'blindtest_live'; // planner/blindtest_live : champ run (JSON) et stop (runId)
+export const ROUND_BUDGET_MS = 30_000; // passé ce temps, un nouvel appel du serveur prend la suite
+export const STALE_MS = 45_000; // sans nouvelles depuis plus longtemps : la partie s'est interrompue
+export const ACTIVE = ['starting', 'listen', 'answer'];
+
+const URI = /^spotify:track:[A-Za-z0-9]{22}$/;
+const RUN_ID = /^[0-9a-f]{16,32}$/;
+
+export const isRunId = (id) => typeof id === 'string' && RUN_ID.test(id);
+
+// Silence après la réponse, le temps que la voix du planner la dise (ou de lire la notification)
+export const answerGapMs = (text) => Math.min(7000, Math.max(3000, 1800 + String(text ?? '').length * 75));
+
+// Vérifie ce que la page envoie ; renvoie un message d'erreur, ou null si tout va bien
+export function checkStart(body) {
+  if (!body || typeof body !== 'object') return 'requête vide';
+  if (typeof body.token !== 'string' || body.token.length < 20 || body.token.length > 2000) return 'jeton manquant';
+  if (typeof body.deviceId !== 'string' || !body.deviceId || body.deviceId.length > 200) return 'appareil manquant';
+  if (!isRunId(body.runId)) return 'partie inconnue';
+  if (typeof body.gameAt !== 'string' || body.gameAt.length > 40) return 'partie inconnue';
+  if (!Number.isInteger(body.first) || body.first < 0 || body.first > 1000) return 'numéro d’extrait invalide';
+  if (!Array.isArray(body.rounds) || !body.rounds.length || body.rounds.length > 200) return 'aucun extrait';
+  const bad = body.rounds.some(
+    (r) =>
+      !r ||
+      !URI.test(r.uri) ||
+      !Number.isFinite(r.positionMs) ||
+      r.positionMs < 0 ||
+      r.positionMs > 3_600_000 ||
+      !Number.isFinite(r.lengthMs) ||
+      r.lengthMs < 5000 ||
+      r.lengthMs > 20000,
+  );
+  if (bad) return 'extrait invalide';
+  if (body.push != null && (typeof body.push !== 'string' || !body.push.startsWith('https://'))) return 'abonnement invalide';
+  return null;
+}
+
+// Le titre que Spotify vient de jouer, au format des titres de la partie (pour la réponse)
+const playedItem = (player) => {
+  const item = player?.item;
+  if (!item?.name) return null;
+  return { name: item.name, artists: (item.artists ?? []).map((a) => a?.name).filter(Boolean) };
+};
+
+const PAUSE_TEXT = {
+  nodevice: 'Spotify n’est plus ouvert sur le téléphone. Rouvre-le, puis touche Reprendre dans le planner.',
+  token: 'La connexion à Spotify a expiré. Touche Reprendre dans le planner.',
+  error: 'Spotify ne répond plus. Touche Reprendre dans le planner.',
+};
+
+// Joue rounds (les extraits first, first + 1, …) sur deviceId.
+// deps : spotify(path, { method, body }) → { status, data } ; sleep(ms) ; now() ;
+// control() → { runId, stop } (ce que dit le document de la partie) ; report(run) ;
+// notify(title, body) ; chain(state) (un nouvel appel du serveur reprend à partir de state).
+// Renvoie la raison de l'arrêt : 'ended', 'chained', 'stop', 'replaced', 'spotify',
+// 'nodevice', 'token' ou 'error'.
+export async function conduct({ runId, gameAt, deviceId, rounds, first, total, budgetMs = ROUND_BUDGET_MS, deps }) {
+  const { spotify, sleep, now, control, report, notify, chain } = deps;
+  const t0 = now();
+  const base = { runId, gameAt, deviceId, total };
+  const put = (fields) => report({ ...base, at: now(), ...fields }).catch(() => {});
+  const say = (title, body) => notify(title, body).catch(() => {});
+
+  // Le document de la partie : arrêtée depuis le planner, ou remplacée par une autre
+  const checkpoint = async () => {
+    const c = await control().catch(() => null);
+    if (c && c.runId && c.runId !== runId) return 'replaced';
+    if (c && c.stop === runId) return 'stop';
+    return null;
+  };
+
+  const halt = async (reason, index, played, message) => {
+    await put({ phase: 'paused', index, played, reason, message: message ?? null });
+    if (PAUSE_TEXT[reason]) await say('Blind test en pause', message ?? PAUSE_TEXT[reason]);
+    return reason;
+  };
+
+  // Commande Spotify, réessayée une fois si Spotify hoquette (429, 5xx, réseau)
+  const call = async (path, opts) => {
+    let res = await spotify(path, opts).catch(() => ({ status: 0, data: null }));
+    if (res.status === 0 || res.status === 429 || res.status >= 500) {
+      await sleep(1500);
+      res = await spotify(path, opts).catch(() => ({ status: 0, data: null }));
+    }
+    return res;
+  };
+  const failure = (res) => {
+    if (res.status === 404) return { reason: 'nodevice' };
+    if (res.status === 401) return { reason: 'token' };
+    const msg = res.data?.error?.message;
+    return { reason: 'error', message: msg ? `Spotify refuse (« ${msg} »). Touche Reprendre dans le planner.` : null };
+  };
+
+  for (let k = 0; k < rounds.length; k++) {
+    const index = first + k;
+    if (k > 0 && now() - t0 > budgetMs) {
+      try {
+        await chain({ runId, gameAt, deviceId, rounds: rounds.slice(k), first: index, total });
+        return 'chained';
+      } catch {
+        return halt('error', index, index);
+      }
+    }
+    const before = await checkpoint();
+    if (before) {
+      if (before === 'stop') await put({ phase: 'paused', index, played: index, reason: 'stop' });
+      return before;
+    }
+
+    const round = rounds[k];
+    const play = await call(`/me/player/play?device_id=${encodeURIComponent(deviceId)}`, {
+      method: 'PUT',
+      body: { uris: [round.uri], position_ms: Math.max(0, Math.round(round.positionMs)) },
+    });
+    if (play.status < 200 || play.status >= 300) {
+      const f = failure(play);
+      return halt(f.reason, index, index, f.message);
+    }
+    await put({ phase: 'listen', index, played: index, lengthMs: round.lengthMs });
+    await sleep(round.lengthMs);
+
+    const after = await checkpoint();
+    if (after) {
+      if (after === 'stop') await put({ phase: 'paused', index, played: index, reason: 'stop' });
+      return after;
+    }
+    const state = await call('/me/player', { method: 'GET' });
+    if (state.status === 401) return halt('token', index, index);
+    // Mis en pause depuis Spotify (écran verrouillé, écouteurs) : la partie s'arrête là
+    if (state.status === 204 || (state.status === 200 && state.data?.is_playing === false)) {
+      await put({ phase: 'paused', index, played: index, reason: 'spotify' });
+      return 'spotify';
+    }
+    await call(`/me/player/pause?device_id=${encodeURIComponent(deviceId)}`, { method: 'PUT' });
+
+    const heard = playedItem(state.data);
+    const answer = heard ? answerText(heard) : null;
+    await put({ phase: 'answer', index, played: index + 1, answer });
+    await say(`Extrait ${index + 1}`, answer ?? 'Réponse dans le planner.');
+    await sleep(answerGapMs(answer));
+  }
+
+  const played = first + rounds.length;
+  await put({ phase: 'ended', index: played, played });
+  await say('Fin du blind test', `${played} extrait${played > 1 ? 's' : ''}. Reviens sur le planner pour noter ton score.`);
+  return 'ended';
+}
+
+// Ce que la page affiche d'après le document de la partie (null : rien qui concerne cette
+// partie). now : l'heure du téléphone, pour voir si le serveur s'est tu.
+export function liveView(run, gameAt, now) {
+  if (!run || run.gameAt !== gameAt || !isRunId(run.runId)) return null;
+  const stale = ACTIVE.includes(run.phase) && now - (Number(run.at) || 0) > STALE_MS;
+  return {
+    runId: run.runId,
+    phase: stale ? 'paused' : run.phase,
+    reason: stale ? 'lost' : (run.reason ?? null),
+    message: run.message ?? null,
+    index: Number.isInteger(run.index) ? run.index : 0,
+    played: Number.isInteger(run.played) ? run.played : 0,
+    lengthMs: run.lengthMs ?? null,
+    at: Number(run.at) || 0,
+    deviceId: run.deviceId ?? null,
+  };
+}

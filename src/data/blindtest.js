@@ -1,9 +1,9 @@
-// Blind test de course : le planner pilote Spotify extrait par extrait (10 à 15 s pris au
+// Blind test de course : le serveur du planner pilote Spotify extrait par extrait (10 à 15 s pris au
 // hasard dans un titre), puis une voix annonce le titre et l'artiste, et on enchaîne. On
 // touche « Trouvé » si on l'avait, et on corrige au retour.
 // Ce fichier ne garde que la logique pure (tirage, extraits, score, record), vérifiée par
-// npm run check:blindtest. Spotify est dans spotify.js, le déroulé d'une partie dans
-// blindRunner.js.
+// npm run check:blindtest. Spotify est dans spotify.js, le déroulé d'une partie (mené par le
+// serveur) dans blindConductor.js, la voix dans blindVoice.js.
 
 export const BLINDTEST_KEY = 'planner_blindtest';
 export const MAX_ROUNDS = 200; // une partie s'arrête avant, quand on touche « Terminer »
@@ -197,6 +197,16 @@ const spokenArtists = (artists = []) => {
 export function answerText(track) {
   const artists = spokenArtists(track.artists);
   return artists ? `C’était ${spokenTitle(track.name)}, de ${artists}.` : `C’était ${spokenTitle(track.name)}.`;
+}
+
+// La même réponse dite à voix haute, avec une entrée qui change d'un extrait à l'autre
+// (comme un animateur) : index est le numéro de l'extrait
+const LEADS = ['C’était', 'Tu écoutais', 'La réponse :', 'C’était', 'Il fallait trouver'];
+export function spokenAnswer(track, index = 0) {
+  const lead = LEADS[((index % LEADS.length) + LEADS.length) % LEADS.length];
+  const artists = spokenArtists(track.artists);
+  const title = spokenTitle(track.name);
+  return artists ? `${lead} ${title}, de ${artists}.` : `${lead} ${title}.`;
 }
 
 // Entrée d'une page de titres : « item » dans les playlists depuis février 2026 (« track »
