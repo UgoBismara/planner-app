@@ -112,11 +112,18 @@ const missed = { id: 'task_rec_legacy_2026-12-12', text: legacy.text, date: '202
 const s2c = withRenfoStage(normalizeState({ ...base, tasks: [...base.tasks, missed] }), 2, MONDAY);
 expect(s2c.tasks.find((t) => t.id === missed.id)?.recurringId === 'rec_legacy', 'la séance manquée d’un jour passé doit rester, liée');
 
-// Lundi : séance + Extender arrivent dès aujourd'hui ; mardi : seulement l'Extender
+// Une seule ligne de renfo par jour : lundi la séance, qui commence par l'Extender ;
+// mardi l'Extender seul. Et l'Extender revient bien chaque jour de la semaine.
 const monday = ensureRecurring(s2, MONDAY).tasks.filter((t) => t.date === MONDAY && renfo2.some((r) => r.id === t.recurringId));
-expect(monday.length === 2, `lundi : 2 tâches du programme attendues, ${monday.length} posées`);
+expect(monday.length === 1 && monday[0].steps?.[0]?.text.startsWith('Extender'), 'lundi : la séance seule, Extender en premier exercice');
 const tuesday = ensureRecurring(s2, TUESDAY).tasks.filter((t) => t.date === TUESDAY && renfo2.some((r) => r.id === t.recurringId));
 expect(tuesday.length === 1 && tuesday[0].text.startsWith('Extender'), 'mardi : seul l’Extender attendu');
+const extenderDays = new Set(renfo2.flatMap((r) => (r.renfo === 'extender' || r.steps.some((st) => st.text.startsWith('Extender')) ? r.days : [])));
+expect(extenderDays.size === 7, `étape 2 : l’Extender doit revenir chaque jour, ${extenderDays.size} jours sur 7`);
+for (const s of STAGES) {
+  const perDay = [0, 1, 2, 3, 4, 5, 6].map((d) => s.tasks.filter((t) => t.days.includes(d)).length);
+  if (perDay.some((n) => n > 1)) fail(`étape ${s.id}`, 'deux tâches de renfo le même jour');
+}
 
 // Séance du jour déjà faite : la nouvelle ne revient pas aujourd'hui
 const doneToday = normalizeState({

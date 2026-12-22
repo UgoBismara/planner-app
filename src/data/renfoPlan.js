@@ -143,6 +143,7 @@ export const videoUrl = (ex) => `https://www.youtube.com/watch?v=${ex.video.id}`
 
 // Lundi, mercredi, vendredi (0 = lundi, comme dans Aujourd'hui)
 const THREE_A_WEEK = [0, 2, 4];
+const OTHER_DAYS = ALL_DAYS.filter((d) => !THREE_A_WEEK.includes(d));
 const WEDNESDAY = [2];
 
 export const RENFO_WHY = 'rejouer à l’ultimate sans rechuter';
@@ -174,7 +175,7 @@ export const STAGES = [
     id: 2,
     short: 'Étape 2',
     title: 'Recharger',
-    rhythm: '3 fois par semaine, environ 25 min, et l’Extender tous les jours',
+    rhythm: '3 fois par semaine, environ 25 min, en ouvrant par l’Extender ; les autres jours, l’Extender seul',
     intro:
       'L’Extender, le Diver et le Glider forment le protocole Askling : ils font travailler l’ischio en allongement. Dans les études, ils permettent de reprendre le sport plus vite qu’un renforcement classique.',
     exercises: ['extender', 'diver', 'glider', 'pont1j', 'birddog', 'lateral', 'touches'],
@@ -189,9 +190,10 @@ export const STAGES = [
         role: 'main',
         text: 'Renfo ischio et abdos · étape 2',
         days: THREE_A_WEEK,
-        steps: ['diver', 'glider', 'pont1j', 'birddog', 'lateral', 'touches'],
+        // L'Extender ouvre la séance ; les autres jours, il revient seul : une ligne par jour
+        steps: ['extender', 'diver', 'glider', 'pont1j', 'birddog', 'lateral', 'touches'],
       },
-      { role: 'extender', text: 'Extender · 3 × 12', days: ALL_DAYS, priority: 'should', steps: [] },
+      { role: 'extender', text: 'Extender · 3 × 12', days: OTHER_DAYS, priority: 'should', steps: [] },
     ],
   },
   {
