@@ -82,6 +82,8 @@ const playerSummary = (res) =>
         track: res.data?.item?.uri?.slice(-6) ?? null,
         dev: res.data?.device?.name ?? null,
         active: res.data?.device?.is_active ?? null,
+        vol: res.data?.device?.volume_percent ?? null,
+        sv: res.data?.device?.supports_volume ?? null, // Spotify peut-il régler le volume ?
       }
     : { s: res.status, msg: res.data?.error?.message ?? null };
 
@@ -103,7 +105,6 @@ export async function conduct({ runId, gameAt, deviceId, rounds, first, total, t
     if (journal.length > TRACE_MAX) journal.shift();
   };
   let silent = 0; // extraits de suite où Spotify ne jouait pas à la fin
-  let quiet = false; // Spotify mis en pause pour la dernière réponse
   // Appareil visé ; null : celui qui joue en ce moment (l'identifiant de l'iPhone peut
   // changer quand Spotify se réveille à l'arrière-plan)
   let target = deviceId;
@@ -201,12 +202,10 @@ export async function conduct({ runId, gameAt, deviceId, rounds, first, total, t
     const stopped = state.status === 204 || (state.status === 200 && state.data?.is_playing === false);
     silent = stopped ? silent + 1 : 0;
     if (silent >= 2) return halt('notplaying', index, index);
-    // Musique coupée pendant la réponse, pour bien l'entendre : la voix du planner ne
-    // baisse pas Spotify, qui la couvrait. Quelques secondes de pause : Spotify reste réveillé
-    // à l'arrière-plan sur l'iPhone (c'était la voix de Safari qui le coupait pour de bon).
-    const hush = await call(at('/me/player/pause'), { method: 'PUT' });
-    quiet = hush.status >= 200 && hush.status < 300;
-    if (!quiet) note('pause', index, { s: hush.status, msg: hush.data?.error?.message ?? null });
+    // Pas de pause pendant la réponse : la chanson continue. Sur l'iPhone, Spotify mis en
+    // pause à l'arrière-plan s'endort en quelques secondes, et l'extrait suivant échoue
+    // (« No active device found » à chaque fois le 22/12, une fois la pause essayée). La voix
+    // du planner est rendue plus forte à la place (blindVoice.js).
     const heard = playedItem(state.data);
     const answer = heard ? answerText(heard) : null;
     await put({ phase: 'answer', index, played: index + 1, answer });
@@ -215,7 +214,7 @@ export async function conduct({ runId, gameAt, deviceId, rounds, first, total, t
   }
 
   const played = first + rounds.length;
-  if (!quiet) await call(at('/me/player/pause'), { method: 'PUT' });
+  await call(at('/me/player/pause'), { method: 'PUT' });
   await put({ phase: 'ended', index: played, played });
   await say('Fin du blind test', `${played} extrait${played > 1 ? 's' : ''}. Reviens sur le planner pour noter ton score.`);
   return 'ended';

@@ -66,8 +66,10 @@ export function preloadSpeech(text) {
     const job = fetch(speechUrl(key), { signal: AbortSignal.timeout?.(10000) })
       .then((r) => {
         if (!r.ok) throw new Error(`voix : refus ${r.status}`);
+        if (!/^audio\//.test(r.headers.get('content-type') ?? '')) throw new Error('voix : pas un son');
         return r.blob();
       })
+      .then(louder)
       .then((blob) => URL.createObjectURL(blob));
     job.catch(() => loaded.delete(key));
     loaded.set(key, job);
@@ -78,6 +80,78 @@ export function preloadSpeech(text) {
     }
   }
   return loaded.get(key);
+}
+
+// ── Voix plus forte ──────────────────────────────────────────────
+// La musique continue pendant la réponse (Spotify mis en pause s'endort sur l'iPhone) et
+// rien ne la baisse : la voix est donc remontée au maximum et compressée, pour que toute la
+// phrase sorte aussi fort que ses pointes. Rejouée en WAV ; en cas d'échec, le MP3 d'origine.
+const peakOf = (buffer) => {
+  let peak = 0;
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    const data = buffer.getChannelData(c);
+    for (let i = 0; i < data.length; i++) {
+      const v = Math.abs(data[i]);
+      if (v > peak) peak = v;
+    }
+  }
+  return peak;
+};
+
+function wavBlob(samples, rate, gain) {
+  const view = new DataView(new ArrayBuffer(44 + samples.length * 2));
+  const text = (at, str) => [...str].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  text(0, 'RIFF');
+  view.setUint32(4, 36 + samples.length * 2, true);
+  text(8, 'WAVEfmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  text(36, 'data');
+  view.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    const v = Math.max(-1, Math.min(1, samples[i] * gain));
+    view.setInt16(44 + i * 2, Math.round(v * 32767), true);
+  }
+  return new Blob([view.buffer], { type: 'audio/wav' });
+}
+
+export async function louder(blob) {
+  const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  if (!Offline) return blob;
+  try {
+    const data = await blob.arrayBuffer();
+    const input = await new Promise((resolve, reject) => {
+      // Ancien Safari : rappels seulement ; ailleurs la promesse rendue échoue aussi
+      new Offline(1, 1, 44100).decodeAudioData(data, resolve, reject)?.catch?.(() => {});
+    });
+    const peak = peakOf(input);
+    if (peak < 0.001) return blob; // silence : rien à remonter
+    const rate = input.sampleRate;
+    const ctx = new Offline(1, input.length + Math.round(rate * 0.05), rate);
+    const source = ctx.createBufferSource();
+    source.buffer = input;
+    const pre = ctx.createGain();
+    pre.gain.value = 1 / peak;
+    const squeeze = ctx.createDynamicsCompressor();
+    squeeze.threshold.value = -30;
+    squeeze.knee.value = 6;
+    squeeze.ratio.value = 12;
+    squeeze.attack.value = 0.003;
+    squeeze.release.value = 0.15;
+    source.connect(pre).connect(squeeze).connect(ctx.destination);
+    source.start();
+    const out = await ctx.startRendering();
+    const outPeak = peakOf(out);
+    if (outPeak < 0.001) return blob;
+    return wavBlob(out.getChannelData(0), rate, 0.98 / outPeak);
+  } catch {
+    return blob;
+  }
 }
 
 let interrupt = null; // termine la phrase en cours quand une autre la remplace

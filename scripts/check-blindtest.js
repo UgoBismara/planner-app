@@ -254,8 +254,7 @@ const base = { runId: RUN, gameAt: '2026-12-22T10:00:00.000Z', deviceId: 'dev1',
   check(r === 'ended', `serveur : partie finie (${r})`);
   check(log.calls.filter((c) => c === 'PUT /me/player/play').length === 3, `serveur : 3 extraits joués (${log.calls.join(', ')})`);
   const seq = log.calls.join(', ');
-  check(log.calls.filter((c) => c === 'PUT /me/player/pause').length === 3 && log.calls.at(-1) === 'PUT /me/player/pause', `serveur : musique coupée pendant chaque réponse, pas de pause en double à la fin (${seq})`);
-  check(/PUT \/me\/player\/play, GET \/me\/player, PUT \/me\/player\/pause, GET \/me\/player, PUT \/me\/player\/play/.test(seq), `serveur : extrait, vérification, pause, puis extrait suivant (${seq})`);
+  check(log.calls.filter((c) => c === 'PUT /me/player/pause').length === 1 && log.calls.at(-1) === 'PUT /me/player/pause', `serveur : musique continue pendant les réponses (Spotify s’endort en pause sur l’iPhone), coupée à la fin (${seq})`);
   const answers = log.runs.filter((x) => x.phase === 'answer');
   check(answers.map((x) => x.played).join() === '5,6,7', `serveur : extraits comptés à partir du numéro de départ (${answers.map((x) => x.played)})`);
   check(answers[0].answer === 'C’était Validée, de Booba.', `serveur : réponse d’après ce que Spotify a joué (${answers[0].answer})`);
@@ -273,14 +272,6 @@ const base = { runId: RUN, gameAt: '2026-12-22T10:00:00.000Z', deviceId: 'dev1',
   const r = await conduct({ ...base, rounds: [round(URI_A, 15000), round(URI_B, 15000), round(URI_C, 15000)], first: 0, budgetMs: 30000, deps });
   const last = log.runs.at(-1);
   check(r === 'relay' && last.phase === 'paused' && last.reason === 'relay' && last.played === 2 && last.detail === 'relais' && log.notes.at(-1).startsWith('Blind test en pause'), `serveur : relais en échec, cause notée (${r}, ${JSON.stringify(last && { reason: last.reason, played: last.played, detail: last.detail })})`);
-}
-{
-  // Pause refusée par Spotify pendant la réponse : notée, et musique coupée à la fin
-  const { deps, log } = fakeServer({ pause: () => 403 });
-  const r = await conduct({ ...base, rounds: [round(URI_A)], first: 0, budgetMs: 1e9, deps });
-  const notes = log.runs.at(-1).trace.filter((t) => t.ev === 'pause');
-  check(r === 'ended' && notes.length === 1 && notes[0].s === 403, `serveur : pause refusée notée (${JSON.stringify(notes)})`);
-  check(log.calls.filter((c) => c === 'PUT /me/player/pause').length === 2, `serveur : nouvelle pause à la fin si la précédente a échoué (${log.calls.join(', ')})`);
 }
 {
   // Pause depuis le planner pendant le premier extrait

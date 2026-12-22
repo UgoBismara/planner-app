@@ -608,6 +608,9 @@ function PocketScreen({ onExit }) {
   );
 }
 
+const RELAUNCH_MAX = 3;
+const RELAUNCH_WINDOW_MS = 3 * 60_000;
+
 // Le serveur mène la partie (api/blindtest.js) ; cette page la suit dans Firestore, dit la
 // réponse quand elle est affichée, et sert de télécommande (Trouvé, Pause, Terminer)
 function GameScreen({ game, update, autostart, onAutostarted }) {
@@ -618,7 +621,8 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
   const [noPush, setNoPush] = useState(false);
   const [pocket, setPocket] = useState(false);
   const phaseRef = useRef(phase);
-  const relaunchRef = useRef(null); // extrait où la page a relancé la partie toute seule
+  // Relances faites par la page toute seule : extrait de la dernière, et leurs heures
+  const relaunchRef = useRef({ played: null, times: [] });
   const pausedRef = useRef(null); // partie du serveur dont la pause a déjà été traitée
   const runRef = useRef(null); // la partie du serveur suivie ici
   const deviceRef = useRef(null); // l'appareil Spotify, pour mettre en pause tout de suite
@@ -687,20 +691,23 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
       // Partie arrêtée sans qu'on l'ait demandé (Spotify qui hoquette, relais refusé par
       // Vercel, serveur muet, jeton du serveur expiré au bout d'une heure…) alors que le
       // planner est affiché : la page relance elle-même, avec un jeton neuf, à l'extrait
-      // suivant. Si la relance précédente n'a rien joué, on s'arrête pour de bon.
+      // suivant. On s'arrête pour de bon si la relance précédente n'a rien joué, ou après
+      // 3 relances en 3 minutes (la panne ne passe pas).
       const wasActive = ACTIVE.includes(phaseRef.current);
       const accidental = Boolean(view.reason) && view.reason !== 'stop';
-      const stuck = relaunchRef.current !== null && view.played <= relaunchRef.current;
-      const relaunch = accidental && wasActive && visible && !stuck;
+      const tries = relaunchRef.current;
+      const stuck = tries.played !== null && view.played <= tries.played;
+      const recent = tries.times.filter((t) => Date.now() - t < RELAUNCH_WINDOW_MS);
+      const relaunch = accidental && wasActive && visible && !stuck && recent.length < RELAUNCH_MAX;
       if (accidental && wasActive) {
         reportIncident({ runId: view.runId, index: view.index, reason: view.reason, message: view.message, detail: view.detail, visible, relaunch });
       }
       if (relaunch) {
-        relaunchRef.current = view.played;
+        relaunchRef.current = { played: view.played, times: [...recent, Date.now()] };
         phaseRef.current = 'starting';
         setPhase('starting');
         setMessage(null);
-        begin(Math.max(view.played, playedRef.current));
+        begin(Math.max(view.played, playedRef.current), { auto: true });
         return;
       }
       // Téléphone dans la poche : la voix prévient, l'écran de poche s'efface pour le message
@@ -745,11 +752,16 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
   }, []);
 
   // Lance les extraits à partir de fromIndex sur l'appareil où Spotify est ouvert
-  const begin = async (fromIndex) => {
+  // auto : relance faite par la page toute seule (téléphone peut-être dans la poche)
+  const begin = async (fromIndex, { auto = false } = {}) => {
+    const warn = () => {
+      if (auto && voiceEnabled() && document.visibilityState === 'visible') say('Blind test en pause.');
+    };
     try {
       const target = await findDevice();
       if (!aliveRef.current) return;
       if (!target) {
+        warn();
         releaseScreen();
         setPhase('paused');
         const [devices, me] = await Promise.all([listDevices().catch(() => []), getMe().catch(() => null)]);
@@ -764,6 +776,7 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
       if (aliveRef.current) setNoPush(!push);
     } catch (e) {
       if (!aliveRef.current) return;
+      warn();
       releaseScreen();
       setPhase('paused');
       setMessage({ kind: 'error', text: errorText(e) });
@@ -785,7 +798,7 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
 
   const resume = () => {
     setPocket(false);
-    relaunchRef.current = null;
+    relaunchRef.current = { played: null, times: [] };
     if (voiceEnabled()) {
       primeVoice(); // dans le toucher (iPhone)
       say(game.played ? 'On reprend.' : 'C’est parti !');
