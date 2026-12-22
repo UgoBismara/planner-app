@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, Heart, Pause, Play, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Check, Copy, Heart, Moon, Pause, Play, X } from 'lucide-react';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
 import {
   BLINDTEST_KEY,
@@ -499,8 +500,8 @@ function Prepare({ data, update, result, onDismissResult, onStart }) {
       </div>
       {error && <p className="bt-msg error">{error}</p>}
       <p className="bt-hint small">
-        Ouvre d’abord Spotify sur ton téléphone. Planner affiché, la voix dit la réponse ; écran verrouillé ou dans une
-        autre appli, la partie continue et la réponse arrive en notification.
+        Ouvre d’abord Spotify sur ton téléphone. Pour courir, touche « Écran de poche » pendant la partie au lieu de
+        verrouiller : l’écran devient noir et la voix continue de dire les réponses.
       </p>
       <PushOffer />
     </>
@@ -559,6 +560,53 @@ const PAUSED_TEXT = {
   notplaying: 'Spotify ne joue plus sur le téléphone. Ouvre Spotify, lance un titre, puis touche Reprendre.',
 };
 
+// Écran noir pour la poche : la page reste affichée, donc la voix continue (écran verrouillé,
+// l'iPhone la couperait), et les touchers sont ignorés. Pour sortir, un toucher fait apparaître
+// « Sortir » à un endroit tiré au sort : un frottement dans la poche ne tombe presque jamais dessus.
+const POCKET_HINT_MS = 4000;
+const POCKET_EXIT_MS = 4000;
+
+function PocketScreen({ onExit }) {
+  const [hint, setHint] = useState(true);
+  const [exitAt, setExitAt] = useState(null); // { x, y } en % de l'écran
+  useEffect(() => {
+    const t = setTimeout(() => setHint(false), POCKET_HINT_MS);
+    return () => clearTimeout(t);
+  }, []);
+  useEffect(() => {
+    if (!exitAt) return undefined;
+    const t = setTimeout(() => setExitAt(null), POCKET_EXIT_MS);
+    return () => clearTimeout(t);
+  }, [exitAt]);
+
+  const reveal = (e) => {
+    if (e.target.closest?.('.bt-pocket-exit')) return;
+    setHint(false);
+    setExitAt({ x: 20 + Math.random() * 60, y: 15 + Math.random() * 70 });
+  };
+
+  return createPortal(
+    <div className="bt-pocket" onClick={reveal} role="dialog" aria-modal="true" aria-label="Écran de poche">
+      {hint && (
+        <p className="bt-pocket-hint">
+          La voix continue. Pour revenir, touche l’écran, puis « Sortir ».
+        </p>
+      )}
+      {exitAt && (
+        <button
+          type="button"
+          className="bt-pocket-exit"
+          style={{ left: `${exitAt.x}%`, top: `${exitAt.y}%` }}
+          onClick={onExit}
+        >
+          Sortir
+        </button>
+      )}
+    </div>,
+    document.body,
+  );
+}
+
 // Le serveur mène la partie (api/blindtest.js) ; cette page la suit dans Firestore, dit la
 // réponse quand elle est affichée, et sert de télécommande (Trouvé, Pause, Terminer)
 function GameScreen({ game, update, autostart, onAutostarted }) {
@@ -567,6 +615,8 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
   const [message, setMessage] = useState(null); // { kind: 'error' | 'nodevice', text }
   const [device, setDevice] = useState(null);
   const [noPush, setNoPush] = useState(false);
+  const [pocket, setPocket] = useState(false);
+  const phaseRef = useRef(phase);
   const runRef = useRef(null); // la partie du serveur suivie ici
   const deviceRef = useRef(null); // l'appareil Spotify, pour mettre en pause tout de suite
   const spokenRef = useRef(null); // dernière réponse dite (« runId:numéro »)
@@ -578,6 +628,9 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
   useEffect(() => {
     playedRef.current = game.played;
   }, [game.played]);
+  useEffect(() => {
+    phaseRef.current = phase;
+  }, [phase]);
 
   const finish = () =>
     update((d) => {
@@ -624,6 +677,11 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
         else reportVoice({ ...info, off: true });
       }
     } else if (view.phase === 'paused') {
+      // Téléphone dans la poche : la voix prévient, l'écran de poche s'efface pour le message
+      if (ACTIVE.includes(phaseRef.current) && view.reason && view.reason !== 'stop' && visible && voiceEnabled()) {
+        say('Blind test en pause.');
+      }
+      setPocket(false);
       releaseScreen();
       setPhase('paused');
       if (view.reason === 'nodevice') {
@@ -693,7 +751,13 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const toPocket = () => {
+    keepScreenOn();
+    setPocket(true);
+  };
+
   const resume = () => {
+    setPocket(false);
     if (voiceEnabled()) {
       primeVoice(); // dans le toucher (iPhone)
       say(game.played ? 'On reprend.' : 'C’est parti !');
@@ -796,6 +860,12 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
             Pause
           </button>
         )}
+        {playing && (
+          <button type="button" className="bt-btn" onClick={toPocket}>
+            <Moon size={16} aria-hidden="true" />
+            Écran de poche
+          </button>
+        )}
         <button type="button" className="bt-btn" onClick={end}>
           Terminer
         </button>
@@ -814,10 +884,11 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
       {playing && (
         <p className="bt-hint small">
           {noPush
-            ? 'Notifications coupées sur cet appareil : écran verrouillé, la partie continue mais sans la réponse. Garde le planner affiché pour l’entendre.'
-            : 'Tu peux verrouiller l’écran : la partie continue et la réponse arrive en notification. Tu cocheras tes trouvés au retour.'}
+            ? 'Dans la poche, préfère « Écran de poche » au verrouillage : écran verrouillé, la partie continue mais sans les réponses. Tu cocheras tes trouvés à la fin.'
+            : 'Dans la poche, préfère « Écran de poche » au verrouillage : écran verrouillé, la réponse arrive seulement en notification. Tu cocheras tes trouvés à la fin.'}
         </p>
       )}
+      {pocket && ACTIVE.includes(phase) && <PocketScreen onExit={() => setPocket(false)} />}
     </>
   );
 }
