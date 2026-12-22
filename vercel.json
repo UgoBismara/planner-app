@@ -1,5 +1,5 @@
 {
   "functions": {
-    "api/blindtest.js": { "maxDuration": 60 }
+    "api/blindtest.js": { "maxDuration": 300 }
   }
 }

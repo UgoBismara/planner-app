@@ -8,7 +8,10 @@
 import { answerText } from './blindtest.js';
 
 export const LIVE_DOC = 'blindtest_live'; // planner/blindtest_live : champ run (JSON) et stop (runId)
-export const ROUND_BUDGET_MS = 30_000; // passé ce temps, un nouvel appel du serveur prend la suite
+// Passé ce temps, un nouvel appel du serveur prend la suite (appels de 300 s au plus, voir
+// vercel.json). Vercel bloque une fonction qui s'appelle elle-même trop de fois de suite
+// (16e relais refusé le 22/12 avec des appels de 30 s) : peu de relais, donc des appels longs.
+export const ROUND_BUDGET_MS = 240_000;
 export const STALE_MS = 45_000; // sans nouvelles depuis plus longtemps : la partie s'est interrompue
 export const ACTIVE = ['starting', 'listen', 'answer'];
 
@@ -56,6 +59,7 @@ const PAUSE_TEXT = {
   nodevice: 'Spotify n’est plus ouvert sur le téléphone. Rouvre-le, puis touche Reprendre dans le planner.',
   token: 'La connexion à Spotify a expiré. Touche Reprendre dans le planner.',
   error: 'Spotify ne répond plus. Touche Reprendre dans le planner.',
+  relay: 'Le serveur du planner s’est interrompu. Touche Reprendre dans le planner.',
   notplaying:
     'Spotify ne joue plus sur le téléphone. Ouvre Spotify, lance un titre, puis touche Reprendre dans le planner.',
 };
@@ -83,7 +87,7 @@ const playerSummary = (res) =>
 // trace : journal des échanges avec Spotify (gardé d'un appel du serveur à l'autre), écrit
 // dans le document de la partie pour comprendre ce qui coince sur le téléphone.
 // Renvoie la raison de l'arrêt : 'ended', 'chained', 'stop', 'replaced', 'notplaying',
-// 'nodevice', 'token' ou 'error'.
+// 'nodevice', 'token', 'relay' (le relais vers l'appel suivant a échoué) ou 'error'.
 export async function conduct({ runId, gameAt, deviceId, rounds, first, total, trace = [], budgetMs = ROUND_BUDGET_MS, deps }) {
   const { spotify, sleep, now, control, report, notify, chain } = deps;
   const t0 = now();
@@ -94,6 +98,7 @@ export async function conduct({ runId, gameAt, deviceId, rounds, first, total, t
     if (journal.length > TRACE_MAX) journal.shift();
   };
   let silent = 0; // extraits de suite où Spotify ne jouait pas à la fin
+  let quiet = false; // Spotify mis en pause pour la dernière réponse
   // Appareil visé ; null : celui qui joue en ce moment (l'identifiant de l'iPhone peut
   // changer quand Spotify se réveille à l'arrière-plan)
   let target = deviceId;
@@ -139,8 +144,8 @@ export async function conduct({ runId, gameAt, deviceId, rounds, first, total, t
       try {
         await chain({ runId, gameAt, deviceId: target, rounds: rounds.slice(k), first: index, total, trace: journal });
         return 'chained';
-      } catch {
-        return halt('error', index, index);
+      } catch (e) {
+        return halt('relay', index, index, null, String(e?.message ?? e).slice(0, 200));
       }
     }
     const before = await checkpoint();
@@ -182,9 +187,12 @@ export async function conduct({ runId, gameAt, deviceId, rounds, first, total, t
     const stopped = state.status === 204 || (state.status === 200 && state.data?.is_playing === false);
     silent = stopped ? silent + 1 : 0;
     if (silent >= 2) return halt('notplaying', index, index);
-    // Pas de pause pendant la réponse : la chanson continue, comme dans un vrai blind test.
-    // Spotify mis en pause à l'arrière-plan s'endort vite sur l'iPhone, et l'extrait
-    // suivant ne trouverait plus le téléphone.
+    // Musique coupée pendant la réponse, pour bien l'entendre : la voix du planner ne
+    // baisse pas Spotify, qui la couvrait. Quelques secondes de pause : Spotify reste réveillé
+    // à l'arrière-plan sur l'iPhone (c'était la voix de Safari qui le coupait pour de bon).
+    const hush = await call(at('/me/player/pause'), { method: 'PUT' });
+    quiet = hush.status >= 200 && hush.status < 300;
+    if (!quiet) note('pause', index, { s: hush.status, msg: hush.data?.error?.message ?? null });
     const heard = playedItem(state.data);
     const answer = heard ? answerText(heard) : null;
     await put({ phase: 'answer', index, played: index + 1, answer });
@@ -193,7 +201,7 @@ export async function conduct({ runId, gameAt, deviceId, rounds, first, total, t
   }
 
   const played = first + rounds.length;
-  await call(at('/me/player/pause'), { method: 'PUT' });
+  if (!quiet) await call(at('/me/player/pause'), { method: 'PUT' });
   await put({ phase: 'ended', index: played, played });
   await say('Fin du blind test', `${played} extrait${played > 1 ? 's' : ''}. Reviens sur le planner pour noter ton score.`);
   return 'ended';

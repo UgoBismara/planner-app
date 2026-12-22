@@ -557,6 +557,7 @@ const PAUSED_TEXT = {
   spotify: 'Partie en pause : Spotify a été mis en pause. Touche Reprendre pour continuer.',
   lost: 'La partie s’est interrompue : le serveur du planner ne répond plus. Touche Reprendre.',
   error: 'Spotify ne répond plus. Touche Reprendre.',
+  relay: 'La partie s’est interrompue côté serveur. Touche Reprendre.',
   notplaying: 'Spotify ne joue plus sur le téléphone. Ouvre Spotify, lance un titre, puis touche Reprendre.',
 };
 
@@ -617,6 +618,7 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
   const [noPush, setNoPush] = useState(false);
   const [pocket, setPocket] = useState(false);
   const phaseRef = useRef(phase);
+  const relaunchRef = useRef(0); // dernière relance automatique de la partie
   const runRef = useRef(null); // la partie du serveur suivie ici
   const deviceRef = useRef(null); // l'appareil Spotify, pour mettre en pause tout de suite
   const spokenRef = useRef(null); // dernière réponse dite (« runId:numéro »)
@@ -677,6 +679,19 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
         else reportVoice({ ...info, off: true });
       }
     } else if (view.phase === 'paused') {
+      // Serveur interrompu (relais refusé par Vercel, appel coupé) ou jeton Spotify du serveur
+      // expiré (au bout d'une heure) alors que le planner est affiché : la page relance la
+      // partie elle-même, avec un jeton neuf, à l'extrait suivant (une fois par minute au plus,
+      // pour ne pas boucler si tout est refusé)
+      const interrupted = ['relay', 'lost', 'token'].includes(view.reason);
+      if (interrupted && ACTIVE.includes(phaseRef.current) && visible && Date.now() - relaunchRef.current > 60_000) {
+        relaunchRef.current = Date.now();
+        phaseRef.current = 'starting';
+        setPhase('starting');
+        setMessage(null);
+        begin(Math.max(view.played, playedRef.current));
+        return;
+      }
       // Téléphone dans la poche : la voix prévient, l'écran de poche s'efface pour le message
       if (ACTIVE.includes(phaseRef.current) && view.reason && view.reason !== 'stop' && visible && voiceEnabled()) {
         say('Blind test en pause.');
