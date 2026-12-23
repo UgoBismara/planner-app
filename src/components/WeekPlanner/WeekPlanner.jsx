@@ -14,23 +14,16 @@ import {
   QUESTS_KEY,
   QUEST_LOG_KEY,
   WEEK_LOG_KEY,
-  MAX_WEEK_GOALS,
   dateKey as questDateKey,
   weekKeyOf,
   emptyWeek,
   weeklyQuestsOn,
-  computeWeekProgress,
-  adjustSuggestion,
   dailyQuestsOn,
-  installedDays,
-  isInstalling,
-  computeProgress,
   typeOf as questTypeOf,
   isDailyQuest,
 } from "../../data/quests";
 import EventTypeLegend from "./EventTypeLegend";
 import { eventColor, eventLabel, eventTypeId, DEFAULT_EVENT_COLOR } from "../../data/eventTypes";
-import { planSubjectFor } from "../../data/questsPlan";
 import {
   occurrenceKey,
   seriesChanges,
@@ -39,7 +32,6 @@ import {
   clearOverrideFields,
   isPastPart,
 } from "../../data/recurringSeries";
-import WeekQuests from "../Quests/WeekQuests";
 import RescheduleModal from "./RescheduleModal";
 import {
   CalendarArrowDown,
@@ -760,9 +752,9 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
   // Sert a proposer les idees d objectif dans le formulaire du jour, et a cocher
   // l idee quand l objectif qui en decoule est valide.
   const [ideas, setIdeas] = useLocalStorage(IDEAS_KEY, []);
-  // Quêtes : définies dans l'onglet Quêtes, cochées ici jour par jour
-  const [quests, setQuests] = useLocalStorage(QUESTS_KEY, []);
-  const [questLog, setQuestLog] = useLocalStorage(QUEST_LOG_KEY, {});
+  // Quêtes : définies dans l'onglet Quêtes ; un événement ou un objectif du jour relié les fait avancer
+  const [quests] = useLocalStorage(QUESTS_KEY, []);
+  const [, setQuestLog] = useLocalStorage(QUEST_LOG_KEY, {});
   const [weekQuestLog, setWeekQuestLog] = useLocalStorage(WEEK_LOG_KEY, {});
   const [editingGoal, setEditingGoal] = useState(null); // { dayIndex, goalId, text }
   const [activeFormDay, setActiveFormDay] = useState(null);
@@ -866,7 +858,7 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
   }, [minWeekOffset]);
 
   // La grille occupe AU MOINS la hauteur restante de l'écran, quelle que soit la taille
-  // du bandeau et de la légende au-dessus (recalculé à chaque rendu et redimensionnement).
+  // de la légende au-dessus (recalculé à chaque rendu et redimensionnement).
   // Une semaine chargée l'allonge au-delà : c'est la page qui défile, pas la grille.
   // Style posé directement : pas d'état, donc pas de rendu supplémentaire.
   useLayoutEffect(() => {
@@ -1830,7 +1822,7 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
   };
 
   // changes = { [index du jour]: objectifs }. Un groupe d objectifs relies qui devient
-  // complet (ou ne l est plus) fait avancer (ou reculer) le bandeau de la semaine.
+  // complet (ou ne l est plus) fait avancer (ou reculer) la quête ou l'objectif relié.
   const updateDayGoals = (changes) => {
     const before = days.map((_, d) => getGoalsForDay(d));
     const after = before.map((goals, d) => changes[d] ?? goals);
@@ -1847,7 +1839,7 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
   const setGoalsForDay = (i, goals) => updateDayGoals({ [i]: goals });
 
   const saveGoal = (i, goalId, text, ideaId = null) => {
-    // Liens vers le bandeau de la semaine, choisis dans le formulaire
+    // Liens vers les quêtes et objectifs de la semaine, choisis dans le formulaire
     const links = {
       questIds: editingGoal?.questIds ?? [],
       weekGoalIds: editingGoal?.weekGoalIds ?? [],
@@ -2124,45 +2116,7 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
 
   // ── Quêtes du jour ─────────────────────────────────────────────
   // Clé en date locale (convention de l'onglet Quêtes), pas la clé UTC des objectifs.
-  const todayQuestKey = questDateKey(new Date());
-  const questStreak = computeProgress(quests, questLog).streak;
-  const questInstalling = Object.fromEntries(
-    quests
-      .filter((q) => isInstalling(q, questLog))
-      .map((q) => [q.id, installedDays(q, questLog)]),
-  );
-
   const questDayKeys = days.map(questDateKey);
-  const questDays = questDayKeys.map(
-    (key) => questLog[key] ?? { energy: null, done: {} },
-  );
-  // Quêtes quotidiennes actives au moins un jour passé de la semaine : rien pour une
-  // semaine entièrement future. Les cases avant création ou après aujourd'hui restent grisées.
-  const weekDailyQuests =
-    questDayKeys[0] > todayQuestKey
-      ? []
-      : dailyQuestsOn(
-          quests,
-          questDayKeys[6] < todayQuestKey ? questDayKeys[6] : todayQuestKey,
-        );
-
-  const updateQuestDay = (key, fn) =>
-    setQuestLog((prev) => ({
-      ...prev,
-      [key]: fn(prev[key] ?? { energy: null, done: {} }),
-    }));
-
-  // level null décoche
-  const setQuestLevel = (i, questId, level) =>
-    updateQuestDay(questDayKeys[i], (day) => {
-      const done = { ...day.done };
-      if (level) done[questId] = level;
-      else delete done[questId];
-      return { ...day, done };
-    });
-
-  const setTodayEnergy = (energy) =>
-    updateQuestDay(todayQuestKey, (day) => ({ ...day, energy }));
 
   // ── Types d'événements ─────────────────────────────────────────
   const [highlightType, setHighlightType] = useState(null); // id de type, "none" ou null
@@ -2183,18 +2137,8 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
 
   // ── Objectifs de la semaine ────────────────────────────────────
   const questWeekKey = questDateKey(days[0]);
-  const currentQuestWeekKey = weekKeyOf(new Date());
   const questWeek = weekQuestLog[questWeekKey] ?? emptyWeek();
   const weeklyQuests = weeklyQuestsOn(quests, questWeekKey);
-  // Ajustements proposés seulement sur la semaine en cours
-  const weekSuggestions =
-    questWeekKey === currentQuestWeekKey
-      ? Object.fromEntries(
-          weeklyQuests
-            .map((q) => [q.id, adjustSuggestion(q, weekQuestLog)])
-            .filter(([, sug]) => sug),
-        )
-      : {};
 
   const updateQuestWeek = (fn) =>
     setWeekQuestLog((prev) => ({
@@ -2202,35 +2146,7 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
       [questWeekKey]: fn({ ...emptyWeek(), ...prev[questWeekKey] }),
     }));
 
-  const setWeekCount = (questId, count) => {
-    const quest = quests.find((q) => q.id === questId);
-    updateQuestWeek((week) => ({
-      ...week,
-      counts: { ...week.counts, [questId]: count },
-      targets: { ...week.targets, [questId]: week.targets[questId] ?? quest.perWeek },
-    }));
-  };
-
-  const addWeekGoal = (label) =>
-    updateQuestWeek((week) =>
-      week.goals.length >= MAX_WEEK_GOALS
-        ? week
-        : { ...week, goals: [...week.goals, { id: `wgoal_${Date.now()}`, label, done: false }] },
-    );
-
-  const toggleWeekGoal = (goalId) =>
-    updateQuestWeek((week) => ({
-      ...week,
-      goals: week.goals.map((g) => (g.id === goalId ? { ...g, done: !g.done } : g)),
-    }));
-
-  const deleteWeekGoal = (goalId) =>
-    updateQuestWeek((week) => ({
-      ...week,
-      goals: week.goals.filter((g) => g.id !== goalId),
-    }));
-
-  // ── Objectifs du jour reliés au bandeau ────────────────────────
+  // ── Objectifs du jour reliés aux quêtes ────────────────────────
   // Ce qu un objectif du jour peut faire avancer : quêtes du jour et de la semaine
   // (questIds, comptées comme par un événement) et objectifs précis (weekGoalIds).
   // kind choisit l'icône : case du jour, quête hebdo ou objectif précis.
@@ -2336,28 +2252,6 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
       </div>
     );
   };
-
-  // Le nouveau réglage vaut dès la semaine en cours et remet le compteur d'historique à zéro
-  const acceptWeekAdjust = (questId, perWeek) => {
-    setQuests((prev) =>
-      prev.map((q) =>
-        q.id === questId
-          ? { ...q, perWeek, perWeekSince: currentQuestWeekKey, adjustDismissed: currentQuestWeekKey }
-          : q,
-      ),
-    );
-    updateQuestWeek((week) => ({
-      ...week,
-      targets: { ...week.targets, [questId]: perWeek },
-    }));
-  };
-
-  const dismissWeekAdjust = (questId) =>
-    setQuests((prev) =>
-      prev.map((q) =>
-        q.id === questId ? { ...q, adjustDismissed: currentQuestWeekKey } : q,
-      ),
-    );
 
   // ── À confirmer ────────────────────────────────────────────────
   const isPastDay = (date) => {
@@ -2786,32 +2680,6 @@ export default function WeekPlanner({ weekOffset, setWeekOffset }) {
           </button>
         </div>
       )}
-
-      <WeekQuests
-        daily={weekDailyQuests}
-        dayKeys={questDayKeys}
-        subjectFor={(questId, key) => {
-          const subject = planSubjectFor(questId, key);
-          return subject ? eventLabel({ title: subject }) : null;
-        }}
-        dayLog={questDays}
-        todayKey={todayQuestKey}
-        dayStreak={questStreak}
-        installing={questInstalling}
-        onSetLevel={setQuestLevel}
-        onSetEnergy={setTodayEnergy}
-        recurring={weeklyQuests}
-        week={questWeek}
-        canCount={questWeekKey <= currentQuestWeekKey}
-        weekStreak={computeWeekProgress(quests, weekQuestLog).weekStreak}
-        suggestions={weekSuggestions}
-        onSetCount={setWeekCount}
-        onAddGoal={addWeekGoal}
-        onToggleGoal={toggleWeekGoal}
-        onDeleteGoal={deleteWeekGoal}
-        onAcceptAdjust={acceptWeekAdjust}
-        onDismissAdjust={dismissWeekAdjust}
-      />
 
       <EventTypeLegend
         minutesByType={typeMinutes}

@@ -46,8 +46,7 @@ Quêtes :
 - Écran bilan du dimanche (% de la semaine, météo moyenne, ajuster les minimums)
 - Historique des saisons passées
 - But de type « record » (garde la meilleure valeur, ex. test natation 100 m) en plus du cumul
-- Afficher le défi du mois (barre de progression) dans le bandeau de la Semaine
-- Événement coché ✓ et ronds du bandeau hebdo s’additionnent : relier les ronds aux événements pour éviter le double comptage
+- Bandeau « Objectifs de la semaine » retiré de la Semaine le 23 déc. (Ugo ne s’en servait plus) : les quêtes se cochent dans l’onglet Quêtes, et les objectifs précis de la semaine ne s’ajoutent plus que par le plan
 - Prolonger le plan Triathlon & Maths au-delà du 22 nov. : vélo, course, maths (la natation est faite, onglet Natation)
 
 Wikichasse (en pause : retirée des menus le 12 déc., Ugo arrête de jouer ; code et données gardés) :
