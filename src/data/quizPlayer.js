@@ -103,11 +103,11 @@ async function eachLimited(list, limit, fn) {
 
 const aborted = (signal) => signal.reason ?? new DOMException('Annulé', 'AbortError');
 
-// La piste de la partie à partir de la question from. onProgress(prêtes, total).
-// signal abandonne la préparation (les phrases en route finissent d'arriver, pour la suivante).
-// Renvoie { url, timeline, seconds, bytes, gameAt, from }.
-export async function buildTrack(game, from = 0, { onProgress, signal } = {}) {
-  const steps = planTrack(game, from);
+// La piste des questions from à to - 1 (par défaut jusqu'à la fin ; opening : voir planTrack).
+// onProgress(prêtes, total). signal abandonne la préparation (les phrases en route finissent
+// d'arriver, pour la suivante). Renvoie { url, timeline, seconds, bytes, gameAt, from, to }.
+export async function buildTrack(game, from = 0, { to = game.items.length, opening, onProgress, signal } = {}) {
+  const steps = planTrack(game, from, { to, opening });
   const texts = speechOf(steps);
   const ready = new Map();
   const failed = [];
@@ -131,7 +131,15 @@ export async function buildTrack(game, from = 0, { onProgress, signal } = {}) {
   }
   const { chunks, marks, seconds } = assemble(steps, ready, soundClips());
   const blob = new Blob(chunks, { type: 'audio/mpeg' });
-  return { url: URL.createObjectURL(blob), timeline: timelineOf(marks, seconds), seconds, bytes: blob.size, gameAt: game.at, from };
+  return {
+    url: URL.createObjectURL(blob),
+    timeline: timelineOf(marks, seconds),
+    seconds,
+    bytes: blob.size,
+    gameAt: game.at,
+    from,
+    to: Math.min(to, game.items.length),
+  };
 }
 
 // ── Lecteur ──────────────────────────────────────────────────────

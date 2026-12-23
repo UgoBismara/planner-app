@@ -96,9 +96,10 @@ Quiz de course (culture générale et calcul mental à l’oreille, 23 déc.) : 
 - À vérifier avec ses écouteurs : double appui → « suivant » (marque la réponse), triple → « précédent » (réécoute) ; le petit bip de la marque peut se taire écran verrouillé (Web Audio), ce n’est qu’un plus
 - À vérifier : la lecture démarre seule après la préparation (le toucher de « Démarrer » déverrouille le lecteur) ; sinon le bouton « Lancer » apparaît, à rendre plus visible si c’est fréquent
 - Spotify s’arrête pendant le quiz (mode « playback ») ; si Ugo veut sa musique en fond, essayer le mode « ambient » (mais alors l’écran verrouillé risque de couper la piste)
-- Durées réelles mesurées (voix de Google) : 20 questions ≈ 6 min, 40 ≈ 13 à 15 min ; ajouter 60 questions si les parties sont trop courtes pour une course
+- Durées réelles mesurées (voix de Google) : 20 questions ≈ 6 min, 40 ≈ 13 à 15 min
+- Illimité (23 déc.) : tranches de 10 puis 20 questions, la suivante préparée pendant l’écoute et lancée sur le même lecteur à la fin de la précédente (300 questions au plus). À vérifier écran verrouillé : le passage d’une tranche à l’autre (si l’iPhone le refuse, game.log note « next-blocked » ; un appui sur l’écouteur relance, sinon allonger les tranches)
 - Charge mesurée sur la prod le 23 déc. : 141 phrases en 6,5 s sans refus de Google ; si un jour Google répond 429, la préparation échoue proprement (« ce qui est déjà prêt est gardé »)
-- Banque : 769 questions dans src/data/quizBank (identifiants stables, ajouter à la fin) ; idées : thème au choix pour une partie, questions sur ses sports (ultimate, triathlon), mode « série » sans fin
+- Banque : 769 questions dans src/data/quizBank (identifiants stables, ajouter à la fin) ; idées : thème au choix pour une partie, questions sur ses sports (ultimate, triathlon)
 - npm run check:quiz avant de livrer une modification des questions, des calculs, du tirage ou de la piste
 
 Maths :

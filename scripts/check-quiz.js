@@ -4,6 +4,10 @@
 // progression et niveau.
 // Usage : npm run check:quiz
 import {
+  ENDLESS,
+  ENDLESS_FIRST,
+  ENDLESS_MAX,
+  ENDLESS_STEP,
   FAMILY_CAP,
   LAST_SAY,
   LEVEL_MIN_ASKED,
@@ -18,6 +22,7 @@ import {
   drawCulture,
   emptyQuiz,
   estimateMinutes,
+  extendGame,
   finishQuiz,
   introText,
   isMarked,
@@ -28,6 +33,7 @@ import {
   planTrack,
   resultLine,
   scoreLine,
+  segmentEnd,
   speechOf,
   summaryLine,
   tallyQuiz,
@@ -424,6 +430,57 @@ const noProgress = () => emptyQuiz().progress;
   check(withLog({ log: Array.from({ length: 20 }, (_, k) => k) }, 'x').log.length === 20, 'journal : borné');
   check(summaryLine(after).startsWith('Niveau 6 en calcul'), 'résumé : mode mixte');
   check(summaryLine(emptyQuiz()) === null, 'résumé : rien avant la première partie');
+}
+
+// ── Partie illimitée : par tranches, sans doublon ─────────────────
+{
+  const data = normalizeQuiz({ settings: { mode: 'mix', count: ENDLESS, level: 3 } });
+  check(data.settings.count === ENDLESS && estimateMinutes(data.settings) === null, 'illimité : réglage gardé, pas de durée');
+  let g = newGame(data, { rand: seeded(21) });
+  check(g.endless && g.items.length === ENDLESS_FIRST, 'illimité : première tranche courte');
+  check(introText(g).includes('sans fin') && introText(g).length <= MAX_TEXT, 'illimité : annoncé');
+  check(segmentEnd(g, 0) === ENDLESS_FIRST && segmentEnd(g, 10, { first: false }) === 10 + ENDLESS_STEP, 'illimité : tranches');
+  check(segmentEnd(g, ENDLESS_MAX - 5, { first: false }) === ENDLESS_MAX, 'illimité : tranches bornées');
+  for (let k = 0; k < 6; k++) g = extendGame(data, g, ENDLESS_STEP, { rand: seeded(30 + k) });
+  check(g.items.length === ENDLESS_FIRST + 6 * ENDLESS_STEP, `illimité : tranches ajoutées (${g.items.length})`);
+  check(g.items.every((it, k) => it.kind === (k % 2 ? 'calc' : 'culture')), 'illimité : alternance gardée d’une tranche à l’autre');
+  const cultureIds = g.items.filter((it) => it.kind === 'culture').map((it) => it.id);
+  const calcQs = g.items.filter((it) => it.kind === 'calc').map((it) => it.q);
+  const tipKeys = g.items.filter((it) => it.tipKey).map((it) => it.tipKey);
+  check(new Set(cultureIds).size === cultureIds.length, 'illimité : aucune question de culture deux fois');
+  check(new Set(calcQs).size === calcQs.length, 'illimité : aucun calcul deux fois');
+  check(new Set(tipKeys).size === tipKeys.length, 'illimité : chaque astuce dite une fois');
+  let big = g;
+  for (let k = 0; k < 30; k++) big = extendGame(data, big, ENDLESS_STEP, { rand: seeded(60 + k) });
+  check(big.items.length === ENDLESS_MAX && extendGame(data, big, ENDLESS_STEP) === big, `illimité : garde-fou à ${ENDLESS_MAX}`);
+  check(extendGame(data, { ...g, endless: false }, 20) .items.length === g.items.length, 'partie normale : rien à ajouter');
+
+  // Pistes des tranches
+  const first = planTrack(g, 0, { to: segmentEnd(g, 0) });
+  const marksOf = (steps) => steps.filter((x) => x.mark === 'q').map((x) => x.i);
+  check(first[0].sound === 'start' && first.some((x) => x.say === introText(g)), 'tranche 1 : son et annonce de départ');
+  check(marksOf(first).join() === '0,1,2,3,4,5,6,7,8,9' && !first.some((x) => x.mark === 'end'), 'tranche 1 : 10 questions, pas de fin annoncée');
+  const middle = planTrack(g, 10, { to: 30, opening: 'none' });
+  check(!middle.some((x) => 'sound' in x && x.sound !== 'reveal' && x.sound !== 'tick'), 'tranche suivante : ni son de départ ni de fin');
+  check(!middle.some((x) => x.say === RESUME_SAY || x.say === OUTRO_TEXT || x.say === LAST_SAY), 'tranche suivante : enchaînée sans annonce');
+  check(marksOf(middle).length === 20 && marksOf(middle)[0] === 10 && middle[0].gap > 0, 'tranche suivante : questions 11 à 30');
+  check(middle.some((x) => x.say === 'Question 11.'), 'tranche suivante : numéros de la partie');
+  const resumed = planTrack(g, 14, { to: segmentEnd(g, 14) });
+  check(resumed.some((x) => x.say === RESUME_SAY) && marksOf(resumed).length === 10, 'illimité : reprise par une tranche courte');
+  const last = planTrack(big, ENDLESS_MAX - 20, { to: ENDLESS_MAX, opening: 'none' });
+  check(last.some((x) => x.mark === 'end') && last.some((x) => x.say === OUTRO_TEXT), 'illimité : fin annoncée au garde-fou');
+
+  // Banque épuisée : la partie s'arrête sans doublon
+  const myth = normalizeQuiz({ settings: { mode: 'culture', count: ENDLESS, off: THEME_IDS.filter((t) => t !== 'myth') } });
+  let m = newGame(myth, { rand: seeded(5) });
+  for (let k = 0; k < 10; k++) m = extendGame(myth, m, ENDLESS_STEP, { rand: seeded(70 + k) });
+  const mythCount = BANK.filter((q) => q.theme === 'myth').length;
+  check(m.items.length === mythCount && new Set(m.items.map((it) => it.id)).size === mythCount, `illimité : thème épuisé sans doublon (${m.items.length}/${mythCount})`);
+
+  // Fin : seules les questions entendues comptent ; partie notée « sans fin »
+  const played = { ...g, reached: 23, marks: { 0: true, 22: true, 40: true } };
+  const { data: saved } = finishQuiz({ ...data, game: played });
+  check(saved.sessions[0].endless === true && saved.sessions[0].asked === 23 && saved.sessions[0].found === 2, 'illimité : partie notée');
 }
 
 // ── Données relues ───────────────────────────────────────────────

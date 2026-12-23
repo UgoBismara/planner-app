@@ -13,11 +13,16 @@
 // Logique pure, vérifiée par npm run check:quiz. La voix et la lecture sont dans
 // quizPlayer.js, l'écran dans components/Quiz.
 import { BANK, BANK_BY_ID, THEME_IDS, themeOf } from './quizBank/index.js';
-import { clampLevel, drawCalc, levelLabel, MAX_LEVEL, MIN_LEVEL, showNumber } from './quizCalc.js';
+import { clampLevel, drawCalc, levelLabel, MAX_LEVEL, MIN_LEVEL, showNumber, TIP_TIMES } from './quizCalc.js';
 
 export const QUIZ_KEY = 'planner_quiz';
 export const MODES = { mix: 'Les deux', culture: 'Culture', calc: 'Calcul' };
-export const COUNTS = [10, 20, 40];
+export const ENDLESS = 0; // nombre de questions « illimité »
+export const COUNTS = [10, 20, 40, ENDLESS];
+// Partie illimitée : jouée par tranches, la suivante préparée pendant que la précédente passe
+export const ENDLESS_FIRST = 10; // première tranche courte : la partie démarre vite
+export const ENDLESS_STEP = 20;
+export const ENDLESS_MAX = 300; // garde-fou (plus d'une heure et demie)
 export const PACES = { quick: { label: 'Rapide', factor: 0.75 }, normal: { label: 'Normal', factor: 1 }, calm: { label: 'Tranquille', factor: 1.4 } };
 export const CULTURE_THINK_S = 6; // temps de réflexion d'une question de culture, au rythme normal
 const SESSIONS_MAX = 40;
@@ -35,7 +40,7 @@ export const SPOKEN_TIP_SESSIONS = 3; // l'intro rappelle le double appui les pr
 
 export const emptyQuiz = () => ({
   settings: { mode: 'mix', count: 20, pace: 'normal', off: [], level: 4 }, // off : thèmes écartés
-  game: null, // partie en cours : { at, mode, level, pace, items, marks, reached, finished, log }
+  game: null, // partie en cours : { at, mode, level, pace, endless, items, marks, reached, finished, log }
   sessions: [], // parties notées, la plus récente d'abord
   progress: { seen: {}, known: {}, missed: {}, tips: {} }, // id → jour ; tips : astuce → fois dite
 });
@@ -139,11 +144,12 @@ function freshness(q, progress, today) {
 
 // count questions de culture : rattrapages dus d'abord (20 %), puis les plus fraîches, un thème
 // après l'autre, la difficulté tirée selon la réussite, deux questions au plus par famille.
-export function drawCulture({ count, progress, today, off = [], skill = null, rand = Math.random, bank = BANK }) {
+// exclude : identifiants déjà dans la partie (partie illimitée, tranche suivante)
+export function drawCulture({ count, progress, today, off = [], skill = null, rand = Math.random, bank = BANK, exclude = null }) {
   if (count <= 0) return [];
   let themes = THEME_IDS.filter((t) => !off.includes(t));
   if (!themes.length) themes = [...THEME_IDS];
-  const pool = bank.filter((q) => themes.includes(q.theme));
+  const pool = bank.filter((q) => themes.includes(q.theme) && !exclude?.has(q.id));
   const used = new Set();
   const families = new Map();
   const take = (q) => {
@@ -199,41 +205,78 @@ export function drawCulture({ count, progress, today, off = [], skill = null, ra
   return out.slice(0, count);
 }
 
-// Une partie toute prête : culture, calcul, ou les deux en alternance
-export function newGame(data, { rand = Math.random, now = new Date() } = {}) {
-  const { mode, count, pace, off, level } = data.settings;
-  const today = dayKey(now);
-  const calcCount = mode === 'calc' ? count : mode === 'mix' ? Math.floor(count / 2) : 0;
-  const cultureCount = count - calcCount;
+// count questions qui suivent les items déjà tirés (aucun au départ). En mélange, culture et
+// calcul alternent selon la place dans la partie : culture aux places paires.
+function drawItems(data, { mode, level, count, items = [], rand, now }) {
+  const start = items.length;
+  const isCalc = (k) => mode === 'calc' || (mode === 'mix' && k % 2 === 1);
+  let calcCount = 0;
+  for (let k = start; k < start + count; k++) if (isCalc(k)) calcCount++;
+  const ids = new Set(items.filter((it) => it.kind === 'culture').map((it) => it.id));
   const culture = drawCulture({
-    count: cultureCount,
+    count: count - calcCount,
     progress: data.progress,
-    today,
-    off,
+    today: dayKey(now),
+    off: data.settings.off,
     skill: cultureSkill(data.sessions),
     rand,
+    exclude: ids,
   });
-  const calc = drawCalc(level, calcCount, rand, data.progress.tips);
-  let items;
-  if (mode === 'mix') {
-    items = [];
-    for (let k = 0; items.length < culture.length + calc.length; k++) {
-      if (culture[k]) items.push(culture[k]);
-      if (calc[k]) items.push(calc[k]);
-    }
-  } else items = mode === 'calc' ? calc : culture;
+  // Ni un calcul déjà posé, ni une astuce déjà dite dans la partie
+  const asked = new Set(items.filter((it) => it.kind === 'calc').map((it) => it.q));
+  const tips = { ...data.progress.tips };
+  items.forEach((it) => {
+    if (it.tipKey) tips[it.tipKey] = TIP_TIMES;
+  });
+  const calc = drawCalc(level, calcCount + asked.size, rand, tips)
+    .filter((c) => !asked.has(c.q))
+    .slice(0, calcCount);
+  const out = [];
+  let c = 0;
+  let u = 0;
+  for (let k = start; k < start + count; k++) {
+    const next = isCalc(k) ? calc[c++] : culture[u++];
+    if (!next) break; // plus rien à tirer : la partie s'arrête là
+    out.push(next);
+  }
+  return out;
+}
+
+// Une partie toute prête : culture, calcul, ou les deux en alternance. Illimitée : sa première
+// tranche, la suite vient avec extendGame.
+export function newGame(data, { rand = Math.random, now = new Date() } = {}) {
+  const { mode, count, pace, level } = data.settings;
+  const endless = count === ENDLESS;
   return {
     at: now.toISOString(),
     mode,
     level,
     pace,
+    endless,
     spokenTip: data.sessions.length < SPOKEN_TIP_SESSIONS,
-    items,
+    items: drawItems(data, { mode, level, count: endless ? ENDLESS_FIRST : count, rand, now }),
     marks: {},
     reached: 0,
     finished: false,
     log: [],
   };
+}
+
+// Partie illimitée : tire count questions de plus (sans doublon dans la partie, ENDLESS_MAX
+// au plus en tout)
+export function extendGame(data, game, count, { rand = Math.random, now = new Date() } = {}) {
+  const n = Math.min(count, ENDLESS_MAX - game.items.length);
+  if (!game.endless || n <= 0) return game;
+  const more = drawItems(data, { mode: game.mode, level: game.level, count: n, items: game.items, rand, now });
+  return more.length ? { ...game, items: [...game.items, ...more] } : game;
+}
+
+// La tranche de questions à jouer à partir de from : toute la fin d'une partie normale ; en
+// illimitée, ENDLESS_FIRST questions pour la tranche qui lance la lecture, ENDLESS_STEP pour
+// celles qui s'enchaînent
+export function segmentEnd(game, from, { first = true } = {}) {
+  if (!game.endless) return game.items.length;
+  return Math.min(ENDLESS_MAX, from + (first ? ENDLESS_FIRST : ENDLESS_STEP));
 }
 
 // ── Ce que dit la voix ───────────────────────────────────────────
@@ -280,6 +323,7 @@ export function introText(game) {
   const n = game.items.length;
   const what = game.mode === 'calc' ? `${MODE_SAY.calc}, niveau ${game.level}` : MODE_SAY[game.mode];
   const tip = game.spokenTip ? ' Quand tu as trouvé, appuie deux fois sur ton écouteur.' : '';
+  if (game.endless) return `Quiz de course sans fin${what}. Tu t’arrêtes quand tu veux. C’est parti !${tip}`;
   return `Quiz de course : ${n} question${n > 1 ? 's' : ''}${what}. C’est parti !${tip}`;
 }
 export const OUTRO_TEXT = 'Fin du quiz ! Tes réponses t’attendent dans le planner.';
@@ -289,14 +333,21 @@ export const questionSay = (i) => `Question ${i + 1}.`;
 // Sans numéro : « Question 4. » suit aussitôt
 export const RESUME_SAY = 'On reprend là où tu t’étais arrêté.';
 
-// La partie décrite pour quizAudio.assemble, à partir de la question from (reprise)
-export function planTrack(game, from = 0) {
-  const steps = [{ sound: 'start' }, { gap: 250 }, { say: from === 0 ? introText(game) : RESUME_SAY }, { gap: 900 }];
+// La partie décrite pour quizAudio.assemble : les questions from à to - 1. opening : 'intro'
+// (début de partie), 'resume' (reprise) ou 'none' (tranche qui s'enchaîne, partie illimitée).
+// La fin n'est annoncée que sur la dernière tranche.
+export function planTrack(game, from = 0, { to = game.items.length, opening = from === 0 ? 'intro' : 'resume' } = {}) {
+  const steps =
+    opening === 'none'
+      ? [{ gap: 300 }]
+      : [{ sound: 'start' }, { gap: 250 }, { say: opening === 'intro' ? introText(game) : RESUME_SAY }, { gap: 900 }];
+  const end = Math.min(to, game.items.length);
   const last = game.items.length - 1;
-  for (let i = from; i <= last; i++) {
+  for (let i = from; i < end; i++) {
     const v = itemView(game.items[i], game.pace);
     if (!v) continue;
-    steps.push({ mark: 'q', i }, { say: i === last ? LAST_SAY : questionSay(i) }, { gap: 200 });
+    const lastOne = !game.endless && i === last;
+    steps.push({ mark: 'q', i }, { say: lastOne ? LAST_SAY : questionSay(i) }, { gap: 200 });
     if (v.recall) steps.push({ say: RECALL_SAY }, { gap: 150 });
     steps.push({ say: v.themeSay }, { gap: 450 });
     steps.push({ mark: 'text', i }, { say: v.sayQ });
@@ -305,7 +356,7 @@ export function planTrack(game, from = 0) {
     if (v.extra) steps.push({ gap: 500 }, { say: v.extra });
     steps.push({ gap: 2200 });
   }
-  steps.push({ mark: 'end' }, { say: OUTRO_TEXT }, { gap: 400 }, { sound: 'end' });
+  if (!game.endless || end >= ENDLESS_MAX) steps.push({ mark: 'end' }, { say: OUTRO_TEXT }, { gap: 400 }, { sound: 'end' });
   return steps;
 }
 
@@ -313,7 +364,9 @@ export function planTrack(game, from = 0) {
 export const speechOf = (steps) => [...new Set(steps.filter((s) => 'say' in s).map((s) => s.say))];
 
 // Durée approximative d'une partie, en minutes (pour le choix avant de partir)
+// Durée d'une partie en minutes (null en illimitée)
 export function estimateMinutes({ mode, count, pace, level }) {
+  if (count === ENDLESS) return null;
   const factor = PACES[pace]?.factor ?? 1;
   const culture = 13 + CULTURE_THINK_S * factor;
   const calc = 9 + (4 + clampLevel(level)) * factor;
@@ -401,7 +454,7 @@ export function finishQuiz(data, { now = new Date() } = {}) {
   }
 
   const at = now.toISOString();
-  const session = { id: at, at, mode: game.mode, level: game.level, ...tally, items };
+  const session = { id: at, at, mode: game.mode, level: game.level, ...(game.endless ? { endless: true } : {}), ...tally, items };
   const previousBest = bestSession(data.sessions, game.mode);
   const record = Boolean(previousBest) && tally.asked >= RECORD_MIN_ASKED && percent(tally) > percent(previousBest);
   return {

@@ -4,11 +4,14 @@ import { useLocalStorage } from '../../hooks/useLocalStorage';
 import PocketScreen from '../PocketScreen';
 import {
   COUNTS,
+  ENDLESS,
+  ENDLESS_MAX,
   MODES,
   PACES,
   QUIZ_KEY,
   emptyQuiz,
   estimateMinutes,
+  extendGame,
   finishQuiz,
   isMarked,
   itemView,
@@ -16,6 +19,7 @@ import {
   normalizeQuiz,
   resultLine,
   scoreLine,
+  segmentEnd,
   summaryLine,
   tallyQuiz,
   toggleMark,
@@ -33,6 +37,8 @@ const errorText = (e) => e?.userMessage ?? 'La préparation a échoué. Vérifie
 // texte tel quel) : « ? » ou « : » ne partent pas seuls à la ligne
 const fr = (text) => String(text).replace(/ ([?!:;»])/g, '\u00a0$1').replace(/« /g, '«\u00a0');
 const POCKET_HINT = fr('Le quiz continue. Pour revenir, touche l’écran, puis « Sortir ».');
+const NEXT_RETRY_MS = 15000; // tranche suivante refusée : nouvel essai, 3 fois au plus
+const NEXT_TRIES = 3;
 
 // Onglet « Quiz » : des questions à l'oreille en courant, culture générale et calcul mental.
 // Toute la partie est une seule piste audio (data/quizPlayer.js) : elle continue écran
@@ -99,6 +105,7 @@ function Segmented({ label, value, options, onChange }) {
 function Prepare({ data, update, result, onDismissResult, onStart }) {
   const { settings } = data;
   const summary = summaryLine(data);
+  const minutes = estimateMinutes(settings);
   const set = (patch) => update((d) => ({ ...d, settings: { ...d.settings, ...patch } }));
 
   const start = () => {
@@ -126,9 +133,9 @@ function Prepare({ data, update, result, onDismissResult, onStart }) {
         onChange={(mode) => set({ mode })}
       />
       <Segmented
-        label={`Nombre · environ ${estimateMinutes(settings)} min`}
+        label={minutes === null ? 'Nombre · tu t’arrêtes quand tu veux' : `Nombre · environ ${minutes} min`}
         value={settings.count}
-        options={COUNTS.map((n) => [n, String(n)])}
+        options={COUNTS.map((n) => [n, n === ENDLESS ? 'Illimité' : String(n)])}
         onChange={(count) => set({ count })}
       />
       <div className="qz-actions">
@@ -224,6 +231,9 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
   const ourPauseRef = useRef(false); // la prochaine pause vient de nous (bouton, écouteurs)
   const abortRef = useRef(null);
   const describedRef = useRef(null);
+  // Partie illimitée : la tranche suivante, préparée pendant que la piste passe
+  // { from, ctrl, settled, track, failed, end, waiting, wake }
+  const nextRef = useRef(null);
 
   useEffect(() => {
     gameRef.current = game;
@@ -240,7 +250,7 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
     const g = gameRef.current;
     const { found } = tallyQuiz(g);
     getQuizPlayer().describe({
-      title: i === null ? 'Quiz de course' : `Question ${i + 1} sur ${g.items.length}`,
+      title: i === null ? 'Quiz de course' : g.endless ? `Question ${i + 1}` : `Question ${i + 1} sur ${g.items.length}`,
       artist: `Quiz de course · ${found} bonne${found > 1 ? 's' : ''} réponse${found > 1 ? 's' : ''}`,
     });
   };
@@ -269,13 +279,145 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
     });
   };
 
-  // Prépare la piste à partir de la question from, puis la lance
+  // Partie illimitée : tire les questions jusqu'à to s'il en manque ; renvoie la partie à jour
+  // (update applique tout de suite la modification, voir useLocalStorage)
+  const ensureItems = (to) => {
+    let g = gameRef.current;
+    if (!g.endless || g.items.length >= to) return g;
+    update((d) => {
+      if (d.game?.at !== game.at) return d;
+      g = extendGame(d, d.game, to - d.game.items.length);
+      return { ...d, game: g };
+    });
+    gameRef.current = g;
+    return g;
+  };
+
+  const dropNext = () => {
+    const next = nextRef.current;
+    nextRef.current = null;
+    if (!next) return;
+    next.ctrl?.abort();
+    next.wake?.();
+    if (next.track) URL.revokeObjectURL(next.track.url);
+  };
+
+  // Partie illimitée : prépare la tranche qui commence à la question from, avec de nouveaux
+  // essais espacés ; next.settled se résout quand c'est prêt ou abandonné
+  const prepareNext = (from) => {
+    dropNext();
+    if (!gameRef.current.endless || !aliveRef.current) return;
+    if (from >= ENDLESS_MAX) {
+      nextRef.current = { from, end: true };
+      return;
+    }
+    const g = ensureItems(segmentEnd(gameRef.current, from, { first: false }));
+    if (g.items.length <= from) {
+      nextRef.current = { from, end: true }; // plus rien à tirer
+      return;
+    }
+    const ctrl = new AbortController();
+    const next = { from, ctrl, settled: null, track: null, failed: false, end: false, waiting: false, wake: null };
+    nextRef.current = next;
+    const gone = () => ctrl.signal.aborted || nextRef.current !== next;
+    // Attente entre deux essais, écourtée si la piste est déjà au bout
+    const rest = () =>
+      new Promise((resolve) => {
+        if (next.waiting) return resolve();
+        const t = setTimeout(resolve, NEXT_RETRY_MS);
+        next.wake = () => {
+          clearTimeout(t);
+          resolve();
+        };
+      });
+    next.settled = (async () => {
+      for (let tries = 1; ; tries++) {
+        try {
+          const track = await buildTrack(g, from, {
+            to: segmentEnd(g, from, { first: false }),
+            opening: 'none',
+            signal: ctrl.signal,
+            onProgress: (done, total) => next.waiting && aliveRef.current && setProgress({ done, total }),
+          });
+          if (gone()) URL.revokeObjectURL(track.url);
+          else next.track = track;
+          return;
+        } catch (e) {
+          if (gone()) return;
+          if (tries >= NEXT_TRIES) {
+            next.failed = true;
+            log('next-error', { from, msg: String(e?.userMessage ?? e?.message ?? e).slice(0, 160) });
+            return;
+          }
+        }
+        await rest();
+        next.wake = null;
+        if (gone()) return;
+      }
+    })();
+  };
+
+  // La piste est au bout mais la suite n'est pas prête : on l'attend (essais sans délai)
+  const awaitNext = (next) => {
+    next.waiting = true;
+    next.wake?.();
+    setStatus('building');
+    setProgress({ done: 0, total: 0 });
+    next.settled.then(() => {
+      if (nextRef.current !== next) return;
+      if (next.track) chain(next);
+      else stall();
+    });
+  };
+
+  // Fin d'une tranche : la suivante prend le relais sur le même lecteur
+  const chain = (next) => {
+    const p = getQuizPlayer();
+    nextRef.current = null;
+    ourPauseRef.current = true;
+    p.load(next.track);
+    p.play().then(
+      () => {
+        ourPauseRef.current = false;
+        log('next', { from: next.track.from });
+        prepareNext(next.track.to);
+      },
+      () => {
+        // Lecture refusée sans toucher : « Lancer », ou lecture depuis les écouteurs
+        ourPauseRef.current = false;
+        if (aliveRef.current) setStatus('ready');
+        log('next-blocked', { from: next.track.from });
+        prepareNext(next.track.to);
+      },
+    );
+  };
+
+  // La suite n'est pas prête : Reprendre la refera
+  const stall = () => {
+    getQuizPlayer().unload();
+    dropNext();
+    setPocket(false);
+    releaseScreen();
+    setStatus('error');
+    setMessage(fr('La suite du quiz n’a pas pu être préparée. Touche Reprendre pour continuer.'));
+    log('stall');
+  };
+
+  // Prépare la piste à partir de la question from (une tranche en illimitée), puis la lance
   const prepareAndPlay = async (from) => {
     abortRef.current?.abort();
+    dropNext();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     try {
-      const track = await buildTrack(gameRef.current, from, {
+      const g = ensureItems(segmentEnd(gameRef.current, from));
+      if (from >= g.items.length) {
+        // Partie illimitée arrivée au bout de ce qu'on peut tirer
+        update((d) => (d.game?.at === game.at ? { ...d, game: { ...d.game, reached: d.game.items.length, finished: true } } : d));
+        return;
+      }
+      const track = await buildTrack(g, from, {
+        to: segmentEnd(g, from),
         signal: ctrl.signal,
         onProgress: (done, total) => aliveRef.current && setProgress({ done, total }),
       });
@@ -288,6 +430,7 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
       p.load(track);
       setPos(snapshot(p));
       describe(null);
+      prepareNext(track.to);
       try {
         await p.play();
         log('start', { from, kb: Math.round(track.bytes / 1024), s: Math.round(track.seconds) });
@@ -307,7 +450,7 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
     const p = getQuizPlayer();
     p.prime(); // dans le toucher (iPhone)
     setMessage(null);
-    if (p.track?.gameAt === game.at) {
+    if (p.track?.gameAt === game.at && !p.audio.ended) {
       p.play().then(
         () => log('resume'),
         () => setStatus('ready'),
@@ -364,6 +507,13 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
     };
     const onEnded = () => {
       if (!mine()) return;
+      const next = nextRef.current;
+      if (gameRef.current.endless && next && !next.end && next.from === p.track.to) {
+        if (next.track) chain(next);
+        else if (next.failed) stall();
+        else awaitNext(next);
+        return;
+      }
       log('end');
       setPocket(false);
       releaseScreen();
@@ -409,6 +559,7 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
       a.removeEventListener('ended', onEnded);
       a.removeEventListener('error', onError);
       document.removeEventListener('visibilitychange', onVisible);
+      dropNext();
       releaseScreen();
       // Onglet quitté en pleine partie : pause, la piste reste prête pour reprendre
       if (mine() && !a.paused) {
@@ -440,6 +591,7 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
   };
 
   const total = game.items.length;
+  const endless = Boolean(game.endless);
   const current = pos?.i ?? null;
   const view = current !== null ? itemView(game.items[current], game.pace) : null;
   const answered = pos?.answered ?? null;
@@ -457,15 +609,13 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
         <div className="qz-progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
           <span className="static" style={{ width: `${pct}%` }} />
         </div>
-        <p className="qz-sub">{progress.total ? `${progress.done} phrases sur ${progress.total}` : 'Tirage des questions…'}</p>
+        <p className="qz-sub">{progress.total ? `${progress.done} phrases sur ${progress.total}` : 'Un instant…'}</p>
       </>
     );
   } else if (view && active) {
     stage = (
       <>
-        <p className="qz-round">
-          Question {current + 1} sur {total}
-        </p>
+        <p className="qz-round">{endless ? `Question ${current + 1}` : `Question ${current + 1} sur ${total}`}</p>
         <p className="qz-theme">
           {view.label}
           {view.recall ? ' · rattrapage' : ''}
@@ -487,7 +637,13 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
     stage = (
       <>
         <p className="qz-round">
-          {heard ? `Question ${Math.min(heard + 1, total)} sur ${total}` : `${total} questions`}
+          {endless
+            ? heard
+              ? `Question ${heard + 1}`
+              : 'Quiz sans fin'
+            : heard
+              ? `Question ${Math.min(heard + 1, total)} sur ${total}`
+              : `${total} questions`}
         </p>
         <p className="qz-phase">
           {status === 'playing'
@@ -653,6 +809,7 @@ function History({ sessions }) {
               <summary>
                 <span>
                   {dateLabel(s.at)} · {MODES[s.mode] ?? ''}
+                  {s.endless ? ' · sans fin' : ''}
                   {s.calcAsked ? ` · niveau ${s.level}` : ''}
                 </span>
                 <strong>
