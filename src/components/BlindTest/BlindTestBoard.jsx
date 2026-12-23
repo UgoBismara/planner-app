@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Check, Copy, Heart, Moon, Pause, Play, X } from 'lucide-react';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
+import PocketScreen from '../PocketScreen';
 import {
   BLINDTEST_KEY,
   FOUND,
@@ -561,52 +561,9 @@ const PAUSED_TEXT = {
   notplaying: 'Spotify ne joue plus sur le téléphone. Ouvre Spotify, lance un titre, puis touche Reprendre.',
 };
 
-// Écran noir pour la poche : la page reste affichée, donc la voix continue (écran verrouillé,
-// l'iPhone la couperait), et les touchers sont ignorés. Pour sortir, un toucher fait apparaître
-// « Sortir » à un endroit tiré au sort : un frottement dans la poche ne tombe presque jamais dessus.
-const POCKET_HINT_MS = 4000;
-const POCKET_EXIT_MS = 4000;
-
-function PocketScreen({ onExit }) {
-  const [hint, setHint] = useState(true);
-  const [exitAt, setExitAt] = useState(null); // { x, y } en % de l'écran
-  useEffect(() => {
-    const t = setTimeout(() => setHint(false), POCKET_HINT_MS);
-    return () => clearTimeout(t);
-  }, []);
-  useEffect(() => {
-    if (!exitAt) return undefined;
-    const t = setTimeout(() => setExitAt(null), POCKET_EXIT_MS);
-    return () => clearTimeout(t);
-  }, [exitAt]);
-
-  const reveal = (e) => {
-    if (e.target.closest?.('.bt-pocket-exit')) return;
-    setHint(false);
-    setExitAt({ x: 20 + Math.random() * 60, y: 15 + Math.random() * 70 });
-  };
-
-  return createPortal(
-    <div className="bt-pocket" onClick={reveal} role="dialog" aria-modal="true" aria-label="Écran de poche">
-      {hint && (
-        <p className="bt-pocket-hint">
-          La voix continue. Pour revenir, touche l’écran, puis « Sortir ».
-        </p>
-      )}
-      {exitAt && (
-        <button
-          type="button"
-          className="bt-pocket-exit"
-          style={{ left: `${exitAt.x}%`, top: `${exitAt.y}%` }}
-          onClick={onExit}
-        >
-          Sortir
-        </button>
-      )}
-    </div>,
-    document.body,
-  );
-}
+// Écran de poche (components/PocketScreen.jsx) : la page reste affichée, donc la voix continue
+// (écran verrouillé, l'iPhone la couperait)
+const POCKET_HINT = 'La voix continue. Pour revenir, touche l’écran, puis « Sortir ».';
 
 const RELAUNCH_MAX = 3;
 const RELAUNCH_WINDOW_MS = 3 * 60_000;
@@ -929,7 +886,7 @@ function GameScreen({ game, update, autostart, onAutostarted }) {
             : 'Dans la poche, préfère « Écran de poche » au verrouillage : écran verrouillé, la réponse arrive seulement en notification. Tu cocheras tes trouvés à la fin.'}
         </p>
       )}
-      {pocket && ACTIVE.includes(phase) && <PocketScreen onExit={() => setPocket(false)} />}
+      {pocket && ACTIVE.includes(phase) && <PocketScreen hint={POCKET_HINT} onExit={() => setPocket(false)} />}
     </>
   );
 }

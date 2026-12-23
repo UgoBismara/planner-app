@@ -91,6 +91,16 @@ Blind test (Spotify, à écouter en courant, 22 déc.) : extraits de 10 à 15 s 
 - Choisir un thème (rap FR, années 2000…) au lieu du mélange : les recherches existent déjà dans PLAYLIST_QUERIES
 - npm run check:blindtest avant de livrer une modification du tirage, des extraits ou du score
 
+Quiz de course (culture générale et calcul mental à l’oreille, 23 déc.) : toute la partie est un seul MP3 fabriqué dans le navigateur (phrases de api/tts.js collées aux sons et aux silences), double appui sur l’écouteur = trouvé, triple = réécouter
+- À vérifier sur l’iPhone, appli installée : la piste continue écran verrouillé (mode « playback » de l’Audio Session) ; sinon l’écran de poche, et lire game.log dans planner/planner_quiz (« auto-pause » avec vis: hidden = coupée par le verrouillage)
+- À vérifier avec ses écouteurs : double appui → « suivant » (marque la réponse), triple → « précédent » (réécoute) ; le petit bip de la marque peut se taire écran verrouillé (Web Audio), ce n’est qu’un plus
+- À vérifier : la lecture démarre seule après la préparation (le toucher de « Démarrer » déverrouille le lecteur) ; sinon le bouton « Lancer » apparaît, à rendre plus visible si c’est fréquent
+- Spotify s’arrête pendant le quiz (mode « playback ») ; si Ugo veut sa musique en fond, essayer le mode « ambient » (mais alors l’écran verrouillé risque de couper la piste)
+- Durées réelles mesurées (voix de Google) : 20 questions ≈ 6 min, 40 ≈ 13 à 15 min ; ajouter 60 questions si les parties sont trop courtes pour une course
+- Charge mesurée sur la prod le 23 déc. : 141 phrases en 6,5 s sans refus de Google ; si un jour Google répond 429, la préparation échoue proprement (« ce qui est déjà prêt est gardé »)
+- Banque : 769 questions dans src/data/quizBank (identifiants stables, ajouter à la fin) ; idées : thème au choix pour une partie, questions sur ses sports (ultimate, triathlon), mode « série » sans fin
+- npm run check:quiz avant de livrer une modification des questions, des calculs, du tirage ou de la piste
+
 Maths :
 - Lot 2 : cartes mémo (flashcards par chapitre, révision espacée) et mes propres exercices (formulaire avec aperçu des formules)
 - Lots 3 à 5, un chapitre par lot : Polynômes, puis Algèbre linéaire & matrices, puis Groupes & anneaux (npm run check:maths avant de livrer)
