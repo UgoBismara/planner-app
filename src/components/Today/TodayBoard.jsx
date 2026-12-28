@@ -79,7 +79,6 @@ import {
   ensureRecurring,
   backfillRecurring,
   unlinkRecurring,
-  missedRecurring,
   togglePastTask,
   MAX_MUST,
   areaOf,
@@ -168,18 +167,13 @@ export default function TodayBoard({ onOpenTab }) {
   );
   const workOn = (key) => (key === todayKey ? workToday : key === tomorrowKey ? workTomorrow : null);
 
-  // Historique : les récurrentes manquées des jours passés (non posées ou effacées).
-  // Jour de taff d'un jour passé : la semaine en cours est connue, les précédentes
-  // seulement par les événements récurrents de type Travail.
+  // Jour de taff d'un jour passé, pour rattraper ses récurrentes : la semaine en cours
+  // est connue, les précédentes seulement par les événements récurrents de type Travail.
   const pastWorkDay = (key) => {
     const d = parseDateKey(key);
     const weekData = plannerWeekKey(d) === plannerWeekKey(todayDate) ? weekToday : [];
     return Boolean(workWindow(dayActivities(d, weekPlannerDayKey(d), { ...calendar, weekData })));
   };
-  const pastTasks = useMemo(() => {
-    return [...tasks, ...missedRecurring(state, todayKey, pastWorkDay)];
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tasks, recurring, state.recurringGen, todayKey, weekToday, calRecurring, calExceptions, calOverrides]);
 
   // Chaque jour : ménage des vieilles tâches et pose des tâches récurrentes du jour
   // (celles du taff seulement si la Semaine a du taff ce jour-là), et de celles des jours
@@ -803,7 +797,6 @@ export default function TodayBoard({ onOpenTab }) {
               <button className="td-small-btn ghost" onClick={() => move(t.id, null)} aria-label="Plus tard" title="Plus tard">
                 <Inbox size={14} />
               </button>
-              {/* Une récurrente supprimée compte « pas faite » dans les jours précédents */}
               <button
                 className="td-small-btn ghost danger"
                 onClick={() => removeTask(t.id)}
@@ -826,7 +819,7 @@ export default function TodayBoard({ onOpenTab }) {
           </ul>
         </Fold>
       )}
-      {!isTomorrow && <PastDays tasks={pastTasks} reviews={reviews} todayKey={todayKey} onMoveDone={moveDone} onToggle={togglePast} />}
+      {!isTomorrow && <PastDays tasks={tasks} reviews={reviews} todayKey={todayKey} onMoveDone={moveDone} onToggle={togglePast} />}
       </div>
 
       <section className="td-review-cta">

@@ -277,16 +277,16 @@ export const moveDoneTask = (state, id, date) => {
   return { ...state, tasks: state.tasks.map((t) => (t.id === id ? { ...t, date, boss, rank: null } : t)) };
 };
 
-// Les tâches faites et les récurrentes, faites ou non, restent KEEP_DONE_DAYS jours pour
-// l'historique des jours passés. Une autre tâche non faite garde sa date tant qu'on ne
-// l'a pas traitée (« Restées d'avant »).
+// Les tâches faites restent KEEP_DONE_DAYS jours pour l'historique des jours passés, et
+// les récurrentes non faites autant dans « Restées d'avant ». Une autre tâche non faite
+// garde sa date tant qu'on ne l'a pas traitée.
 export const pruneTasks = (tasks, todayKey) => {
   const limit = addDays(todayKey, -KEEP_DONE_DAYS);
   return tasks.filter((t) => (!t.done && !t.recurringId) || !t.date || t.date >= limit);
 };
 
-// Récurrente d'un jour passé restée non faite : elle compte « pas faite » dans
-// l'historique de ce jour, et attend dans « Restées d'avant » tant que son modèle existe.
+// Récurrente d'un jour passé restée non faite : elle attend dans « Restées d'avant » tant
+// que son modèle existe (pas dans « Jours précédents »).
 export const isMissedRecurring = (t, todayKey) =>
   Boolean(t.recurringId) && !t.done && Boolean(t.date) && t.date < todayKey;
 
@@ -562,71 +562,27 @@ export function bossHistory(tasks, reviews, todayKey, days = 14) {
 // Les tâches faites restent KEEP_DONE_DAYS jours dans la liste, les non faites gardent
 // leur date (« Restées d'avant ») : de quoi revoir chaque journée passée. Une tâche
 // reportée apparaît au jour où elle a été reportée, pas à celui d'origine.
+// Une récurrente n'y figure que faite (choix d'Ugo du 28/12) : non faite, elle est dans
+// « Restées d'avant », ou elle a été lâchée.
+export const inHistory = (t) => Boolean(t.done) || !t.recurringId;
+
 export const pastDays = (tasks, reviews, todayKey) =>
-  [...new Set([...tasks.map((t) => t.date), ...Object.keys(reviews ?? {})])]
+  [...new Set([...tasks.filter(inHistory).map((t) => t.date), ...Object.keys(reviews ?? {})])]
     .filter((d) => typeof d === 'string' && d < todayKey)
     .sort()
     .reverse();
 
-// Récurrentes manquées : jusqu'au 19 décembre 2026, une récurrente non faite était
-// effacée le lendemain, et elle n'est posée que les jours où l'appli s'ouvre. Pour
-// l'historique, on la reconstitue d'après son modèle : un jour prévu, après celui de sa
-// création, sans tâche de ce modèle ce jour-là, elle compte « pas faite ». Les jours
-// dont recurringGen garde la trace (7 derniers), seul ce qui a été posé compte. Une
-// récurrente taff ne compte que les jours de taff (isWorkDay, d'après la Semaine).
+// Jour de création d'un modèle récurrent, d'après son id (rec_<horodatage>_…) ; null si
+// on ne peut pas le savoir
 const createdKey = (r) => {
   const ts = Number(/^rec_(\d{12,})_/.exec(String(r?.id ?? ''))?.[1]);
   return ts > 0 ? dateKey(new Date(ts)) : null;
 };
 
-export function missedRecurring(state, todayKey, isWorkDay = () => true) {
-  // Une récurrente ramenée à un autre jour compte aussi pour son jour prévu (fromDate)
-  const taken = new Set(
-    state.tasks
-      .filter((t) => t.recurringId && t.date)
-      .flatMap((t) => [`${t.recurringId}|${t.date}`, ...(t.fromDate ? [`${t.recurringId}|${t.fromDate}`] : [])]),
-  );
-  const out = [];
-  for (let i = KEEP_DONE_DAYS; i >= 1; i--) {
-    const key = addDays(todayKey, -i);
-    const wd = weekdayIndex(parseDateKey(key));
-    const gen = state.recurringGen[key];
-    state.recurring.forEach((r) => {
-      const created = createdKey(r);
-      // Le jour de sa création, la tâche d'origine (ou la séance de l'étape d'avant) tient lieu d'occurrence
-      if (taken.has(`${r.id}|${key}`) || (created !== null && key <= created)) return;
-      const due = gen
-        ? gen.includes(r.id)
-        : created !== null && r.days.includes(wd) && (r.area !== 'taff' || isWorkDay(key));
-      if (!due) return;
-      out.push({
-        id: `missed_${r.id}_${key}`,
-        text: r.text,
-        area: r.area,
-        priority: r.priority,
-        date: key,
-        done: false,
-        boss: false,
-        postponed: 0,
-        recurringId: r.id,
-        missed: true,
-      });
-    });
-  }
-  return out;
-}
-
 // Cocher ou décocher une tâche d'un jour passé, depuis « Jours précédents ». Une
-// récurrente reconstituée (missed) devient une vraie tâche, faite ce jour-là ; décochée
-// ensuite, elle reste comme récurrente pas faite.
+// récurrente décochée quitte le jour et passe dans « Restées d'avant ».
 export function togglePastTask(state, task) {
   const now = new Date().toISOString();
-  if (task.missed) {
-    if (state.tasks.some((t) => t.recurringId === task.recurringId && t.date === task.date)) return state;
-    const rec = state.recurring.find((r) => r.id === task.recurringId);
-    const made = makeTask({ text: task.text, area: task.area, date: task.date, priority: task.priority, why: rec?.why });
-    return { ...state, tasks: [...state.tasks, { ...made, recurringId: task.recurringId, done: true, doneAt: now }] };
-  }
   return {
     ...state,
     tasks: state.tasks.map((t) => (t.id === task.id ? { ...t, done: !t.done, doneAt: t.done ? null : now } : t)),
@@ -636,7 +592,7 @@ export function togglePastTask(state, task) {
 const GROUP_ORDER = ['must', 'should', 'could'];
 export function dayHistory(tasks, reviews, key) {
   const list = tasks
-    .filter((t) => t.date === key)
+    .filter((t) => t.date === key && inHistory(t))
     .sort(
       (a, b) =>
         Number(Boolean(b.boss)) - Number(Boolean(a.boss)) ||

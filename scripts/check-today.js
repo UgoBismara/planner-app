@@ -33,7 +33,6 @@ import {
   ensureRecurring,
   backfillRecurring,
   unlinkRecurring,
-  missedRecurring,
   togglePastTask,
   normalizeState,
   hasRoom,
@@ -232,7 +231,7 @@ eq('non faite : dans les restes tant que son modèle existe, gardée pour l’hi
   overdueTasks(st.tasks, '2026-12-03').length,
   pruneTasks(st.tasks, '2026-12-03').length,
 ], [1, 0, 1]);
-eq('non faite : comptée « pas faite » dans son jour', [dayHistory(st.tasks, {}, '2026-12-02').done, dayHistory(st.tasks, {}, '2026-12-02').tasks.length], [0, 1]);
+eq('non faite : pas dans son jour', [dayHistory(st.tasks, {}, '2026-12-02').tasks.length, pastDays(st.tasks, {}, '2026-12-03')], [0, []]);
 eq('non faite : partie au bout de 60 jours', pruneTasks(st.tasks, addDays('2026-12-02', 61)).length, 0);
 const recToday = { ...makeTask({ text: 'Mails', date: '2026-12-03' }), id: 'm2', recurringId: 'r1' };
 const recDone = { ...makeTask({ text: 'Mails', date: '2026-12-01' }), id: 'm0', recurringId: 'r1', done: true };
@@ -240,44 +239,32 @@ const unlinked = unlinkRecurring([...st.tasks, recToday, recDone], ['r1'], '2026
 eq('modèle supprimé : seule la manquée garde son lien', unlinked.map((t) => t.recurringId), ['r1', null, null]);
 eq('modèle supprimé : la manquée ne passe pas en retard', overdueTasks(unlinked, '2026-12-03', { recurring: [] }).length, 0);
 
-// Récurrentes manquées reconstituées : créée le mardi 1er, aujourd'hui le samedi 5
+// Jours précédents : une récurrente n'y figure que faite (choix d'Ugo du 28/12)
 const atNoon = (y, m, d) => new Date(y, m - 1, d, 12).getTime();
-const recDaily = { ...makeRecurring({ text: 'Étirements', area: 'perso', days: [0, 1, 2, 3, 4, 5, 6] }), id: `rec_${atNoon(2026, 12, 1)}_abcd` };
-const recTaff = { ...makeRecurring({ text: 'Mails', area: 'taff', days: [0, 1, 2, 3, 4] }), id: `rec_${atNoon(2026, 12, 1)}_efgh` };
-const mState = normalizeState({
-  recurring: [recDaily, recTaff],
-  recurringGen: { '2026-12-04': [recDaily.id] },
-  tasks: [{ ...makeTask({ text: 'Étirements', date: '2026-12-03' }), id: 'e3', recurringId: recDaily.id, done: true }],
+const hState = normalizeState({
+  recurring: [rec],
+  tasks: [
+    { ...makeTask({ text: 'Mails', date: '2026-12-02' }), id: 'hd', recurringId: 'r1', done: true },
+    { ...makeTask({ text: 'Mails', date: '2026-12-03' }), id: 'hn', recurringId: 'r1' },
+    { ...makeTask({ text: 'Café', date: '2026-12-03' }), id: 'hc' },
+    { ...makeTask({ text: 'Mails', date: '2026-12-04' }), id: 'ho', recurringId: 'r1' },
+  ],
 });
-const missedKeys = (isWork) => missedRecurring(mState, '2026-12-05', isWork).map((t) => `${t.text} ${t.date}`);
-eq('manquées : ni le jour de création, ni un jour avec sa tâche, et la trace du 4 fait foi', missedKeys(() => true), [
-  'Étirements 2026-12-02',
-  'Mails 2026-12-02',
-  'Mails 2026-12-03',
-  'Étirements 2026-12-04',
-]);
-eq('manquées : taff seulement les jours de taff', missedKeys((k) => k !== '2026-12-03'), [
-  'Étirements 2026-12-02',
-  'Mails 2026-12-02',
-  'Étirements 2026-12-04',
-]);
-const m2 = dayHistory([...mState.tasks, ...missedRecurring(mState, '2026-12-05')], {}, '2026-12-02');
-eq('manquées : comptées pas faites dans leur jour', [m2.done, m2.tasks.length], [0, 2]);
-eq('manquées : sans id daté, rien n’est deviné', missedRecurring(normalizeState({ recurring: [rec] }), '2026-12-05').length, 0);
+eq('jours précédents : récurrente faite gardée, non faite cachée', [
+  dayHistory(hState.tasks, {}, '2026-12-02').tasks.map((t) => t.id),
+  dayHistory(hState.tasks, {}, '2026-12-03').tasks.map((t) => t.id),
+  dayHistory(hState.tasks, {}, '2026-12-03').done,
+], [['hd'], ['hc'], 0]);
+eq('jours précédents : un jour sans autre tâche n’apparaît pas', pastDays(hState.tasks, {}, '2026-12-05'), ['2026-12-03', '2026-12-02']);
+eq('jours précédents : un jour avec un bilan reste', pastDays(hState.tasks, { '2026-12-04': { done: 0, total: 1 } }, '2026-12-05'), ['2026-12-04', '2026-12-03', '2026-12-02']);
 
 // Cocher un jour passé
-const missedOne = missedRecurring(mState, '2026-12-05').find((t) => t.date === '2026-12-02' && t.text === 'Étirements');
-const ticked = togglePastTask(mState, missedOne);
-const made = ticked.tasks.find((t) => t.date === '2026-12-02' && t.recurringId === recDaily.id);
-eq('cochée : la manquée devient une vraie tâche faite ce jour-là', [made?.done, made?.text, ticked.tasks.length], [true, 'Étirements', 2]);
-eq('cochée : elle ne compte plus comme manquée', missedRecurring(ticked, '2026-12-05').some((t) => t.id === missedOne.id), false);
-eq('cochée deux fois : pas de doublon', togglePastTask(ticked, missedOne).tasks.length, 2);
-const unticked = togglePastTask(ticked, made);
-eq('décochée : reste, pas faite, de nouveau dans les restes', [
-  unticked.tasks.find((t) => t.id === made.id)?.done,
-  overdueTasks(unticked.tasks, '2026-12-05', { recurring: mState.recurring }).map((t) => t.id),
-], [false, [made.id]]);
-eq('décocher une tâche faite d’un jour passé', togglePastTask(mState, mState.tasks[0]).tasks[0].done, false);
+const unticked = togglePastTask(hState, hState.tasks[0]);
+eq('décochée : quitte son jour, passe dans les restes', [
+  dayHistory(unticked.tasks, {}, '2026-12-02').tasks.length,
+  overdueTasks(unticked.tasks, '2026-12-05', { recurring: [rec] }).map((t) => t.id),
+], [0, ['hd', 'hn', 'hc', 'ho']]);
+eq('cocher une tâche d’un jour passé', togglePastTask(hState, hState.tasks[2]).tasks[2].done, true);
 
 // Restées d'avant un jour sans taff
 const leftovers = [
@@ -302,14 +289,13 @@ eq('ramenée : jour prévu gardé', [brought.date, brought.fromDate], ['2026-12-
 eq('ramenée deux fois : jour prévu d’origine', moveTask(moveTask(rs.tasks, 'p23', null), 'p23', '2026-12-28').find((t) => t.id === 'p23').fromDate, '2026-12-23');
 eq('tâche simple : pas de jour prévu', 'fromDate' in moveTask(rs.tasks, 'x24', '2026-12-28').find((t) => t.id === 'x24'), false);
 const broughtState = { ...rs, tasks: moveTask(rs.tasks, 'p23', '2026-12-28') };
-eq('ramenée : son jour prévu n’est pas reconstitué « pas faite »', missedRecurring(broughtState, '2026-12-29').some((t) => t.recurringId === rDaily.id && t.date === '2026-12-23'), false);
 eq('ramenée un jour sans taff : elle reste', ensureRecurring({ ...broughtState, recurringGen: { '2026-12-28': [rDaily.id] } }, '2026-12-28', { workDay: false }).tasks.some((t) => t.id === 'p23'), true);
 
-const dropped = { ...rs, recurringGen: { '2026-12-23': [rDaily.id] }, tasks: rs.tasks.filter((t) => t.id !== 'p23') };
-eq('supprimée des restes : partie, mais « pas faite » dans son jour', [
+const dropped = { ...rs, tasks: rs.tasks.filter((t) => t.id !== 'p23') };
+eq('supprimée des restes : partie, et absente de son jour', [
   overdueTasks(dropped.tasks, '2026-12-28', { recurring: dropped.recurring }).map((t) => t.id),
-  missedRecurring(dropped, '2026-12-28').some((t) => t.recurringId === rDaily.id && t.date === '2026-12-23'),
-], [['p24', 'x24'], true]);
+  dayHistory(dropped.tasks, {}, '2026-12-23').tasks.length,
+], [['p24', 'x24'], 0]);
 
 // Rattrapage des jours où l'appli ne s'est pas ouverte
 const gap = normalizeState({ recurring: [rDaily, rSun], recurringGen: { '2026-12-26': [rDaily.id] } });
