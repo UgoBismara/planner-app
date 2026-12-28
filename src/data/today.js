@@ -136,13 +136,23 @@ export const autoArea = (date, win) => {
 // ── Tâches ───────────────────────────────────────────────────────
 export const tasksOn = (tasks, key) => tasks.filter((t) => t.date === key);
 export const inboxTasks = (tasks) => tasks.filter((t) => !t.date && !t.done);
-// Une tâche récurrente non faite ne traîne pas : la suivante la remplace
+// Tâches d'un jour passé pas faites, de la plus ancienne à la plus récente. Une
+// récurrente y passe aussi, une fois par jour manqué (choix d'Ugo du 28/12), tant que
+// son modèle existe (`recurring`) : un modèle supprimé, ou une étape du renfo quittée,
+// ne laisse rien derrière lui.
 // Un jour sans taff (workDay false), les tâches taff restées d'avant n'apparaissent pas :
 // elles attendent le prochain jour de taff
-export const overdueTasks = (tasks, todayKey, { workDay = true } = {}) =>
-  tasks.filter(
-    (t) => t.date && t.date < todayKey && !t.done && !t.recurringId && (workDay || areaOf(t) !== 'taff'),
-  );
+export const overdueTasks = (tasks, todayKey, { workDay = true, recurring = [] } = {}) =>
+  tasks
+    .filter(
+      (t) =>
+        t.date &&
+        t.date < todayKey &&
+        !t.done &&
+        (!t.recurringId || recurring.some((r) => r.id === t.recurringId)) &&
+        (workDay || areaOf(t) !== 'taff'),
+    )
+    .sort((a, b) => a.date.localeCompare(b.date));
 
 // ── Places par catégorie ─────────────────────────────────────────
 // Une journée garde des listes courtes : « Ce serait bien » et « Cool mais décalable »
@@ -235,12 +245,14 @@ export const setBoss = (tasks, id) => {
 };
 
 // Déplacer une tâche vers une date (ou la liste « à planifier » avec null). Le titre
-// de boss ne suit pas : il se choisit pour une journée.
+// de boss ne suit pas : il se choisit pour une journée. Une récurrente garde son jour
+// prévu (fromDate) : « du mer. 23 déc. » la distingue de celle du jour.
 export const moveTask = (tasks, id, date) =>
   tasks.map((t) =>
     t.id === id
       ? {
           ...t,
+          ...(t.recurringId && t.date && date !== t.date && !t.fromDate ? { fromDate: t.date } : {}),
           date,
           boss: false,
           postponed: (t.postponed ?? 0) + (t.date && date !== t.date ? 1 : 0),
@@ -274,8 +286,7 @@ export const pruneTasks = (tasks, todayKey) => {
 };
 
 // Récurrente d'un jour passé restée non faite : elle compte « pas faite » dans
-// l'historique de ce jour, sans passer dans « Restées d'avant » (elle revient à son
-// prochain jour).
+// l'historique de ce jour, et attend dans « Restées d'avant » tant que son modèle existe.
 export const isMissedRecurring = (t, todayKey) =>
   Boolean(t.recurringId) && !t.done && Boolean(t.date) && t.date < todayKey;
 
@@ -404,13 +415,17 @@ export const repeatDays = (kind, key) =>
 // tel quel s'il n'y a rien à faire.
 // workDay === false : jour sans taff dans la Semaine, les récurrentes taff ne sont pas
 // posées (et pas marquées : si du taff apparaît ce jour-là, elles arrivent).
-export function ensureRecurring(state, key, { workDay = true } = {}) {
+// onlyOlder : seulement les modèles créés avant ce jour (rattrapage des jours passés)
+export function ensureRecurring(state, key, { workDay = true, onlyOlder = false } = {}) {
   const wd = weekdayIndex(parseDateKey(key));
   const done = state.recurringGen[key] ?? [];
   // Jour sans taff : les récurrentes taff déjà posées et pas faites s'en vont (elles
   // reviendront si du taff apparaît dans la Semaine ce jour-là)
   if (!workDay) {
-    const stray = state.tasks.filter((t) => t.recurringId && t.date === key && !t.done && areaOf(t) === 'taff');
+    // Celle ramenée d'un autre jour (fromDate) reste : on l'a choisie pour ce jour-là
+    const stray = state.tasks.filter(
+      (t) => t.recurringId && t.date === key && !t.done && !t.fromDate && areaOf(t) === 'taff',
+    );
     if (stray.length) {
       const ids = stray.map((t) => t.recurringId);
       return ensureRecurring(
@@ -425,7 +440,11 @@ export function ensureRecurring(state, key, { workDay = true } = {}) {
     }
   }
   const due = state.recurring.filter(
-    (r) => r.days.includes(wd) && !done.includes(r.id) && (workDay || r.area !== 'taff'),
+    (r) =>
+      r.days.includes(wd) &&
+      !done.includes(r.id) &&
+      (workDay || r.area !== 'taff') &&
+      (!onlyOlder || (createdKey(r) !== null && createdKey(r) < key)),
   );
   if (!due.length) return state;
   const created = due.map((r) => ({
@@ -444,6 +463,24 @@ export function ensureRecurring(state, key, { workDay = true } = {}) {
     tasks: [...state.tasks, ...created],
     recurringGen: { ...gen, [key]: [...done, ...due.map((r) => r.id)] },
   };
+}
+
+// Jours où l'appli ne s'est pas ouverte : leurs récurrentes n'ont pas été posées, et ne
+// passeraient donc pas dans « Restées d'avant ». On les pose à la réouverture, non faites,
+// pour les jours qui suivent le dernier jour posé (recurringGen), sur BACKFILL_DAYS jours
+// au plus. Seuls les modèles déjà créés ce jour-là comptent ; une récurrente taff, les
+// jours de taff seulement (isWorkDay, d'après la Semaine).
+export const BACKFILL_DAYS = 7;
+export function backfillRecurring(state, todayKey, isWorkDay = () => true) {
+  const posted = Object.keys(state.recurringGen).filter((k) => k < todayKey).sort();
+  const last = posted[posted.length - 1];
+  if (!last) return state;
+  let s = state;
+  const from = [addDays(last, 1), addDays(todayKey, -BACKFILL_DAYS)].sort()[1];
+  for (let key = from; key < todayKey; key = addDays(key, 1)) {
+    s = ensureRecurring(s, key, { workDay: isWorkDay(key), onlyOlder: true });
+  }
+  return s;
 }
 
 // ── Saisie rapide ────────────────────────────────────────────────
@@ -543,7 +580,12 @@ const createdKey = (r) => {
 };
 
 export function missedRecurring(state, todayKey, isWorkDay = () => true) {
-  const taken = new Set(state.tasks.filter((t) => t.recurringId && t.date).map((t) => `${t.recurringId}|${t.date}`));
+  // Une récurrente ramenée à un autre jour compte aussi pour son jour prévu (fromDate)
+  const taken = new Set(
+    state.tasks
+      .filter((t) => t.recurringId && t.date)
+      .flatMap((t) => [`${t.recurringId}|${t.date}`, ...(t.fromDate ? [`${t.recurringId}|${t.fromDate}`] : [])]),
+  );
   const out = [];
   for (let i = KEEP_DONE_DAYS; i >= 1; i--) {
     const key = addDays(todayKey, -i);

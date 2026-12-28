@@ -345,6 +345,16 @@
   text-decoration: line-through;
 }
 
+/* Jour prévu d'une récurrente manquée (« mer. 23 déc. ») */
+.td-from {
+  margin-left: 0.4rem;
+  color: var(--text-tertiary);
+  font-size: 0.74rem;
+  font-weight: 400;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
 /* « Pour… » : ce que la tâche apporte, en petit sous son texte */
 .td-why {
   margin: 0;

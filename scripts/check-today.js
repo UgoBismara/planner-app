@@ -31,6 +31,7 @@ import {
   stepProgress,
   makeRecurring,
   ensureRecurring,
+  backfillRecurring,
   unlinkRecurring,
   missedRecurring,
   togglePastTask,
@@ -226,14 +227,18 @@ eq('pas deux fois', ensureRecurring(st, '2026-12-02'), st);
 const removed = { ...st, tasks: [] };
 eq('supprimée, ne revient pas le même jour', ensureRecurring(removed, '2026-12-02').tasks.length, 0);
 eq('pas le jeudi', ensureRecurring(st, '2026-12-03').tasks.length, 1);
-eq('non faite : pas en retard, gardée pour l’historique', [overdueTasks(st.tasks, '2026-12-03').length, pruneTasks(st.tasks, '2026-12-03').length], [0, 1]);
+eq('non faite : dans les restes tant que son modèle existe, gardée pour l’historique', [
+  overdueTasks(st.tasks, '2026-12-03', { recurring: [rec] }).length,
+  overdueTasks(st.tasks, '2026-12-03').length,
+  pruneTasks(st.tasks, '2026-12-03').length,
+], [1, 0, 1]);
 eq('non faite : comptée « pas faite » dans son jour', [dayHistory(st.tasks, {}, '2026-12-02').done, dayHistory(st.tasks, {}, '2026-12-02').tasks.length], [0, 1]);
 eq('non faite : partie au bout de 60 jours', pruneTasks(st.tasks, addDays('2026-12-02', 61)).length, 0);
 const recToday = { ...makeTask({ text: 'Mails', date: '2026-12-03' }), id: 'm2', recurringId: 'r1' };
 const recDone = { ...makeTask({ text: 'Mails', date: '2026-12-01' }), id: 'm0', recurringId: 'r1', done: true };
 const unlinked = unlinkRecurring([...st.tasks, recToday, recDone], ['r1'], '2026-12-03');
 eq('modèle supprimé : seule la manquée garde son lien', unlinked.map((t) => t.recurringId), ['r1', null, null]);
-eq('modèle supprimé : la manquée ne passe pas en retard', overdueTasks(unlinked, '2026-12-03').length, 0);
+eq('modèle supprimé : la manquée ne passe pas en retard', overdueTasks(unlinked, '2026-12-03', { recurring: [] }).length, 0);
 
 // Récurrentes manquées reconstituées : créée le mardi 1er, aujourd'hui le samedi 5
 const atNoon = (y, m, d) => new Date(y, m - 1, d, 12).getTime();
@@ -268,7 +273,10 @@ eq('cochée : la manquée devient une vraie tâche faite ce jour-là', [made?.do
 eq('cochée : elle ne compte plus comme manquée', missedRecurring(ticked, '2026-12-05').some((t) => t.id === missedOne.id), false);
 eq('cochée deux fois : pas de doublon', togglePastTask(ticked, missedOne).tasks.length, 2);
 const unticked = togglePastTask(ticked, made);
-eq('décochée : reste, pas faite et hors des restes', [unticked.tasks.find((t) => t.id === made.id)?.done, overdueTasks(unticked.tasks, '2026-12-05').length], [false, 0]);
+eq('décochée : reste, pas faite, de nouveau dans les restes', [
+  unticked.tasks.find((t) => t.id === made.id)?.done,
+  overdueTasks(unticked.tasks, '2026-12-05', { recurring: mState.recurring }).map((t) => t.id),
+], [false, [made.id]]);
 eq('décocher une tâche faite d’un jour passé', togglePastTask(mState, mState.tasks[0]).tasks[0].done, false);
 
 // Restées d'avant un jour sans taff
@@ -278,6 +286,36 @@ const leftovers = [
 ];
 eq('restées d’avant : tout un jour de taff', overdueTasks(leftovers, '2026-12-05').map((t) => t.id), ['lt', 'lp']);
 eq('restées d’avant : sans le taff un jour sans taff', overdueTasks(leftovers, '2026-12-05', { workDay: false }).map((t) => t.id), ['lp']);
+
+// Récurrentes manquées dans « Restées d'avant » : une ligne par jour manqué
+const rDaily = { ...makeRecurring({ text: 'Fichier points', area: 'taff', days: [0, 1, 2, 3, 4, 5, 6] }), id: `rec_${atNoon(2026, 12, 20)}_aaaa` };
+const rSun = { ...makeRecurring({ text: 'Extender', area: 'perso', days: [6] }), id: `rec_${atNoon(2026, 12, 20)}_bbbb` };
+const occ23 = { ...makeTask({ text: 'Fichier points', area: 'taff', date: '2026-12-23' }), id: 'p23', recurringId: rDaily.id };
+const occ24 = { ...makeTask({ text: 'Fichier points', area: 'taff', date: '2026-12-24' }), id: 'p24', recurringId: rDaily.id };
+const occ28 = { ...makeTask({ text: 'Fichier points', area: 'taff', date: '2026-12-28' }), id: 'p28', recurringId: rDaily.id };
+const late = { ...makeTask({ text: 'Appeler', date: '2026-12-24' }), id: 'x24' };
+const rs = normalizeState({ recurring: [rDaily, rSun], tasks: [occ24, late, occ23, occ28] });
+eq('restes : chaque jour manqué, du plus ancien au plus récent', overdueTasks(rs.tasks, '2026-12-28', { recurring: rs.recurring }).map((t) => t.id), ['p23', 'p24', 'x24']);
+eq('restes : récurrentes taff cachées un jour sans taff', overdueTasks(rs.tasks, '2026-12-28', { recurring: rs.recurring, workDay: false }).map((t) => t.id), ['x24']);
+const brought = moveTask(rs.tasks, 'p23', '2026-12-28').find((t) => t.id === 'p23');
+eq('ramenée : jour prévu gardé', [brought.date, brought.fromDate], ['2026-12-28', '2026-12-23']);
+eq('ramenée deux fois : jour prévu d’origine', moveTask(moveTask(rs.tasks, 'p23', null), 'p23', '2026-12-28').find((t) => t.id === 'p23').fromDate, '2026-12-23');
+eq('tâche simple : pas de jour prévu', 'fromDate' in moveTask(rs.tasks, 'x24', '2026-12-28').find((t) => t.id === 'x24'), false);
+const broughtState = { ...rs, tasks: moveTask(rs.tasks, 'p23', '2026-12-28') };
+eq('ramenée : son jour prévu n’est pas reconstitué « pas faite »', missedRecurring(broughtState, '2026-12-29').some((t) => t.recurringId === rDaily.id && t.date === '2026-12-23'), false);
+eq('ramenée un jour sans taff : elle reste', ensureRecurring({ ...broughtState, recurringGen: { '2026-12-28': [rDaily.id] } }, '2026-12-28', { workDay: false }).tasks.some((t) => t.id === 'p23'), true);
+
+// Rattrapage des jours où l'appli ne s'est pas ouverte
+const gap = normalizeState({ recurring: [rDaily, rSun], recurringGen: { '2026-12-26': [rDaily.id] } });
+const filled = backfillRecurring(gap, '2026-12-28', (k) => k !== '2026-12-27');
+eq('rattrapage : le dimanche 27 (sans taff ce jour-là)', filled.tasks.map((t) => [t.text, t.date, t.done]), [['Extender', '2026-12-27', false]]);
+eq('rattrapage : jour marqué posé', filled.recurringGen['2026-12-27'], [rSun.id]);
+eq('rattrapage : une seule fois', backfillRecurring(filled, '2026-12-28', () => true).tasks.length, 1);
+eq('rattrapage : rien sans jour posé avant', backfillRecurring(normalizeState({ recurring: [rSun] }), '2026-12-28').tasks.length, 0);
+const fresh = { ...makeRecurring({ text: 'Neuve', area: 'perso', days: [6] }), id: `rec_${atNoon(2026, 12, 28)}_cccc` };
+eq('rattrapage : pas un modèle créé après ce jour-là', backfillRecurring({ ...gap, recurring: [fresh] }, '2026-12-28').tasks.length, 0);
+const longGap = backfillRecurring(normalizeState({ recurring: [rSun], recurringGen: { '2026-12-01': [] } }), '2026-12-28');
+eq('rattrapage : 7 jours au plus', longGap.tasks.map((t) => t.date), ['2026-12-27']);
 
 // ── Notifications ──
 eq('Paris en hiver (UTC+1)', parisNow(new Date(Date.UTC(2026, 11, 3, 6, 30))), { key: '2026-12-03', hour: 7 });

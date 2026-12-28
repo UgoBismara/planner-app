@@ -117,7 +117,9 @@ Aujourd’hui :
 - Remplacer les objectifs du jour par la todo (choix d’Ugo) : on peut déjà y ajouter un objectif à la main (section « Objectifs de la Semaine ») et le cocher avec ses liens ; reste à pouvoir relier une tâche à une quête, à afficher les tâches dans la Semaine, puis à migrer les objectifs et retirer l’ancien bloc
 - Objectifs dans la todo : pas encore de changement de jour, faits ou non (passer par la Semaine)
 - Récap de la semaine des bilans (boss vaincus, taux moyen, tâches reportées en boucle)
-- [x] Récurrentes dans les jours précédents, faites ou non (gardées 60 jours ; les non faites ne passent pas dans « Restées d’avant »)
+- [x] Récurrentes dans les jours précédents, faites ou non (gardées 60 jours)
+- [x] Récurrentes non faites dans « Restées d’avant », une ligne par jour manqué avec sa date (choix d’Ugo du 28 déc.) ; cochées, elles restent à leur jour ; ramenées, elles gardent « du … » ; jours sans ouverture de l’appli rattrapés sur 7 jours
+- Récurrentes manquées : à revoir si « Restées d’avant » devient trop long (ex. une quotidienne oubliée une semaine = 7 lignes)
 - [x] Jours précédents : récurrentes reconstituées d’après leur modèle pour les jours sans trace (appli pas ouverte, ou effacées avant le 19 déc.)
 - Récurrentes reconstituées : jours de taff des semaines passées devinés par les seuls événements Travail récurrents ; un modèle supprimé ou dont les jours ont changé ne refait pas son passé
 - [x] Cocher et décocher une tâche dans les jours précédents (une récurrente reconstituée devient une vraie tâche faite ce jour-là)

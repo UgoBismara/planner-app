@@ -77,6 +77,7 @@ import {
   toggleStep,
   makeRecurring,
   ensureRecurring,
+  backfillRecurring,
   unlinkRecurring,
   missedRecurring,
   togglePastTask,
@@ -111,6 +112,9 @@ const WEEKDAYS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 
 const longDate = (key) =>
   parseDateKey(key).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+// « mer. 23 déc. » : le jour prévu d'une récurrente manquée
+const shortDate = (key) =>
+  parseDateKey(key).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
 
 const PRIORITY_OPTIONS = PRIORITIES.map((p) => ({ value: p.id, label: p.short }));
 const GROUP_ICONS = { must: Flame, should: Sparkles, could: Feather };
@@ -167,25 +171,29 @@ export default function TodayBoard({ onOpenTab }) {
   // Historique : les récurrentes manquées des jours passés (non posées ou effacées).
   // Jour de taff d'un jour passé : la semaine en cours est connue, les précédentes
   // seulement par les événements récurrents de type Travail.
+  const pastWorkDay = (key) => {
+    const d = parseDateKey(key);
+    const weekData = plannerWeekKey(d) === plannerWeekKey(todayDate) ? weekToday : [];
+    return Boolean(workWindow(dayActivities(d, weekPlannerDayKey(d), { ...calendar, weekData })));
+  };
   const pastTasks = useMemo(() => {
-    const weekNow = plannerWeekKey(todayDate);
-    const workDay = (key) => {
-      const d = parseDateKey(key);
-      const weekData = plannerWeekKey(d) === weekNow ? weekToday : [];
-      return Boolean(workWindow(dayActivities(d, weekPlannerDayKey(d), { ...calendar, weekData })));
-    };
-    return [...tasks, ...missedRecurring(state, todayKey, workDay)];
+    return [...tasks, ...missedRecurring(state, todayKey, pastWorkDay)];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tasks, recurring, state.recurringGen, todayKey, weekToday, calRecurring, calExceptions, calOverrides]);
 
   // Chaque jour : ménage des vieilles tâches et pose des tâches récurrentes du jour
-  // (celles du taff seulement si la Semaine a du taff ce jour-là).
+  // (celles du taff seulement si la Semaine a du taff ce jour-là), et de celles des jours
+  // où l'appli ne s'est pas ouverte (elles vont dans « Restées d'avant »).
   // On n'écrit que s'il y a quelque chose à changer.
   // Le calcul part de la version du serveur, pas de la copie locale : un onglet resté
   // ouvert plusieurs jours (ou l'appli en localhost) écrasait sinon toute la liste avec
   // sa vieille copie au passage du jour. Hors ligne, on réessaie à la minute suivante.
   const dailyRefresh = (s) =>
-    ensureRecurring({ ...s, tasks: pruneTasks(s.tasks, todayKey) }, todayKey, { workDay: Boolean(workToday) });
+    ensureRecurring(
+      backfillRecurring({ ...s, tasks: pruneTasks(s.tasks, todayKey) }, todayKey, pastWorkDay),
+      todayKey,
+      { workDay: Boolean(workToday) },
+    );
   const needsRefresh = (s) => {
     const next = dailyRefresh(s);
     return next.tasks.length !== s.tasks.length || next.recurringGen !== s.recurringGen ? next : null;
@@ -215,7 +223,7 @@ export default function TodayBoard({ onOpenTab }) {
   const fitOn = (key, task) => fitPriority(listOn(key), settings, areaOf(task), priorityOf(task), task.id);
   const canMove = (task, key) => !key || task.date === key || fitOn(key, task) !== null;
   const inbox = inboxTasks(tasks);
-  const overdue = overdueTasks(tasks, todayKey, { workDay: Boolean(workToday) });
+  const overdue = overdueTasks(tasks, todayKey, { workDay: Boolean(workToday), recurring });
   const summary = daySummary(dayTasks);
   const review = reviews[todayKey];
 
@@ -397,11 +405,16 @@ export default function TodayBoard({ onOpenTab }) {
     }));
   };
   // Une tâche restée d'avant, faite entre-temps : elle est cochée et rangée dans
-  // les faites d'aujourd'hui, d'où on peut la décocher
+  // les faites d'aujourd'hui, d'où on peut la décocher. Une récurrente reste à son jour
+  // prévu : c'est celle de ce jour-là qui est faite, pas celle d'aujourd'hui.
   const completeOverdue = (id) =>
     setTasks((list) =>
       list.map((t) =>
-        t.id === id ? { ...t, date: todayKey, done: true, doneAt: new Date().toISOString(), boss: false, rank: null } : t,
+        t.id !== id
+          ? t
+          : t.recurringId
+            ? { ...t, done: true, doneAt: new Date().toISOString() }
+            : { ...t, date: todayKey, done: true, doneAt: new Date().toISOString(), boss: false, rank: null },
       ),
     );
   // Ramène ce qui a de la place ; le reste attend dans « Restées d'avant »
@@ -780,7 +793,10 @@ export default function TodayBoard({ onOpenTab }) {
             <div key={t.id} className="td-mini-row">
               <button className="td-check" onClick={() => completeOverdue(t.id)} aria-label="Marquer faite" />
               <span className={`td-area-dot ${areaOf(t)}`} />
-              <span className="td-mini-text">{t.text}</span>
+              <span className="td-mini-text">
+                {t.text}
+                {t.recurringId && <span className="td-from">{shortDate(t.date)}</span>}
+              </span>
               <button className="td-small-btn" disabled={!canMove(t, todayKey)} onClick={() => move(t.id, todayKey)}>
                 {canMove(t, todayKey) ? 'Aujourd’hui' : 'Journée pleine'}
               </button>
@@ -1672,6 +1688,9 @@ function TaskRow({
                 {progress.done}/{progress.total}
               </span>
             )}
+            {task.fromDate && task.fromDate !== task.date && (
+              <span className="td-from">du {shortDate(task.fromDate)}</span>
+            )}
           </span>
           {task.why && <span className="td-why">{whyLabel(task.why)}</span>}
         </button>
@@ -2041,6 +2060,7 @@ function TriStep({ ids, overdue, dayLabel, roomFor, onPlan, onLater, onIdea, onR
       <div className="pf-card" key={t.id}>
         <span className={`pf-card-area ${areaOf(t)}`}>{areaOf(t) === 'taff' ? 'Taff' : 'Perso'}</span>
         <p className="pf-card-text">{t.text}</p>
+        {t.recurringId && <p className="td-muted">Prévue {shortDate(t.date)}</p>}
         {t.why && <p className="td-why">{whyLabel(t.why)}</p>}
         {isStale(t) && <p className="pf-card-stale">{staleQuestion(t)}</p>}
         <div className="pf-card-actions">
@@ -2273,7 +2293,8 @@ function ReviewPanel({
   onApply,
 }) {
   const done = dayTasks.filter((t) => t.done);
-  // Les récurrentes non faites ne se reportent pas : la suivante arrivera à son jour
+  // Les récurrentes non faites ne se décident pas ici : elles passent d'elles-mêmes
+  // dans « Restées d'avant »
   const left = dayTasks.filter((t) => !t.done && !t.isGoal && !t.recurringId);
   const recurringLeft = dayTasks.filter((t) => !t.done && t.recurringId).length;
   const goalsLeft = dayTasks.filter((t) => !t.done && t.isGoal);
@@ -2388,7 +2409,7 @@ function ReviewPanel({
           <p className="td-muted">
             <Repeat size={12} /> {recurringLeft} tâche{recurringLeft > 1 ? 's' : ''} récurrente
             {recurringLeft > 1 ? 's' : ''} non faite{recurringLeft > 1 ? 's' : ''} : elle
-            {recurringLeft > 1 ? 's reviendront' : ' reviendra'} à son prochain jour.
+            {recurringLeft > 1 ? 's t’attendront' : ' t’attendra'} dans « Restées d’avant ».
           </p>
         )}
 
