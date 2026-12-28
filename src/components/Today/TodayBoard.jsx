@@ -800,8 +800,17 @@ export default function TodayBoard({ onOpenTab }) {
               <button className="td-small-btn" disabled={!canMove(t, todayKey)} onClick={() => move(t.id, todayKey)}>
                 {canMove(t, todayKey) ? 'Aujourd’hui' : 'Journée pleine'}
               </button>
-              <button className="td-small-btn ghost" onClick={() => move(t.id, null)} aria-label="Plus tard">
+              <button className="td-small-btn ghost" onClick={() => move(t.id, null)} aria-label="Plus tard" title="Plus tard">
                 <Inbox size={14} />
+              </button>
+              {/* Une récurrente supprimée compte « pas faite » dans les jours précédents */}
+              <button
+                className="td-small-btn ghost danger"
+                onClick={() => removeTask(t.id)}
+                aria-label={`Supprimer « ${t.text} »`}
+                title="Supprimer"
+              >
+                <Trash2 size={14} />
               </button>
             </div>
           ))}

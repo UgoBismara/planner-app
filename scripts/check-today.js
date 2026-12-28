@@ -305,6 +305,12 @@ const broughtState = { ...rs, tasks: moveTask(rs.tasks, 'p23', '2026-12-28') };
 eq('ramenée : son jour prévu n’est pas reconstitué « pas faite »', missedRecurring(broughtState, '2026-12-29').some((t) => t.recurringId === rDaily.id && t.date === '2026-12-23'), false);
 eq('ramenée un jour sans taff : elle reste', ensureRecurring({ ...broughtState, recurringGen: { '2026-12-28': [rDaily.id] } }, '2026-12-28', { workDay: false }).tasks.some((t) => t.id === 'p23'), true);
 
+const dropped = { ...rs, recurringGen: { '2026-12-23': [rDaily.id] }, tasks: rs.tasks.filter((t) => t.id !== 'p23') };
+eq('supprimée des restes : partie, mais « pas faite » dans son jour', [
+  overdueTasks(dropped.tasks, '2026-12-28', { recurring: dropped.recurring }).map((t) => t.id),
+  missedRecurring(dropped, '2026-12-28').some((t) => t.recurringId === rDaily.id && t.date === '2026-12-23'),
+], [['p24', 'x24'], true]);
+
 // Rattrapage des jours où l'appli ne s'est pas ouverte
 const gap = normalizeState({ recurring: [rDaily, rSun], recurringGen: { '2026-12-26': [rDaily.id] } });
 const filled = backfillRecurring(gap, '2026-12-28', (k) => k !== '2026-12-27');
