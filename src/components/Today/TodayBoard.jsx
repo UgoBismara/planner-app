@@ -719,8 +719,9 @@ export default function TodayBoard({ onOpenTab }) {
         />
       )}
 
-      {/* Les séances de sport du jour (onglet Sport), à cocher sans changer d'onglet */}
-      <SportToday dayKey={focusKey} isTomorrow={isTomorrow} onOpenTab={onOpenTab} />
+      {/* Les séances de sport du jour (onglet Sport), à cocher sans changer d'onglet : dans la
+          liste perso seulement, pas pendant le taff */}
+      {view === 'perso' && <SportToday dayKey={focusKey} isTomorrow={isTomorrow} onOpenTab={onOpenTab} />}
 
       {viewTasks.length === 0 && (
         <p className="td-empty">
