@@ -61,7 +61,7 @@ for (let key = SPORT_START; key <= SPORT_END; key = shiftDateKey(key, 1)) {
     ids.add(s.id);
     if (!s.title.trim()) fail(key, 'séance sans titre');
     if (s.checkable && !s.detail.trim()) fail(key, `« ${s.title} » sans détail`);
-    if (/Ultimate|Tournoi/i.test(s.title)) fail(key, `l’ultimate « ${s.title} » doit venir du calendrier`);
+    if (/^(Ultimate|Tournoi|Entra[iî]nement)/i.test(s.title)) fail(key, `l’ultimate « ${s.title} » doit venir du calendrier`);
     if (s.kind === 'swim' && /^Natation [AB]/.test(s.title) && !s.swim) fail(key, 'séance de natation introuvable');
     if (s.swim && s.swim.date !== key) fail(key, 'séance de natation d’un autre jour');
     if (s.swim && weekday !== (s.swim.slot === 'A' ? 1 : 4)) fail(key, `natation ${s.swim.slot} pas le bon jour`);

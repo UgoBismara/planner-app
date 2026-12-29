@@ -241,7 +241,7 @@ function Fold({ title, children }) {
 const SESSIONS_OF_EXERCISES = [
   ['Renfo', RENFO_LIST],
   ['Version courte', RENFO_SHORT_LIST],
-  ['Gainage', CORE_LIST],
+  ['Gainage et épaules', CORE_LIST],
 ];
 const dosesOf = (id) =>
   SESSIONS_OF_EXERCISES.flatMap(([name, list]) => list.filter(([x]) => x === id).map(([, dose]) => `${name} : ${dose}`));
@@ -250,9 +250,10 @@ function ExercisesView() {
   return (
     <>
       <p className="sp-intro">
-        <strong>Renfo coureur</strong>, 25 min le vendredi. <strong>Version courte</strong>, 15 min le mardi des semaines
-        de course ou de tournoi. <strong>Gainage</strong>, 10 min le mardi. Le Nordic démarre doucement : 2 × 4 la 1re
-        semaine, 2 × 5 la 2e, 3 × 5 la 3e, puis 3 × 6 toute la saison.
+        <strong>Renfo ultimate</strong>, 30 min le vendredi : la force qui protège (ischios, adducteurs, chevilles) et
+        qui rend explosif. <strong>Version courte</strong>, 15 min le mardi des semaines de tournoi ou de course.{' '}
+        <strong>Gainage et épaules</strong>, 12 min le mardi. Le Nordic démarre doucement : 2 × 4 la 1re semaine, 2 × 5
+        la 2e, 3 × 5 la 3e, puis 3 × 6 toute la saison.
       </p>
       <ul className="sp-ex-list">
         {Object.values(EXERCISES).map((ex) => (
