@@ -13,8 +13,7 @@ import './App.css';
 
 // Chargé à la première ouverture : KaTeX, Markdown et le contenu ne pèsent pas sur le planner
 const MathsBoard = lazy(() => import('./components/Maths/MathsBoard'));
-const SwimBoard = lazy(() => import('./components/Swim/SwimBoard'));
-const RenfoBoard = lazy(() => import('./components/Renfo/RenfoBoard'));
+const SportBoard = lazy(() => import('./components/Sport/SportBoard'));
 const BlindTestBoard = lazy(() => import('./components/BlindTest/BlindTestBoard'));
 const QuizBoard = lazy(() => import('./components/Quiz/QuizBoard'));
 
@@ -27,9 +26,9 @@ const TABS = [
   { id: 'today', label: 'Aujourd’hui', bar: true, primary: true },
   { id: 'week', label: 'Semaine', bar: true, primary: true },
   // Rangés dans « Plus » sur ordinateur (tri du 2026-12-03)
-  { id: 'swim', label: 'Natation', primary: true },
-  // Renforcement après la blessure à l'ischio (2026-12-14)
-  { id: 'renfo', label: 'Renfo' },
+  // Tout le sport de la saison 2027 (2026-12-29) : il remplace les onglets Natation et Renfo,
+  // retirés des menus. Leur code (components/Swim, components/Renfo) est gardé.
+  { id: 'sport', label: 'Sport', primary: true },
   // Blind test Spotify à écouter en courant (2026-12-22)
   { id: 'blindtest', label: 'Blind test' },
   // Quiz à l'oreille en courant : culture générale et calcul mental (2026-12-23)
@@ -43,7 +42,7 @@ const TABS = [
   { id: 'vinted', label: 'Vinted' },
 ];
 
-// Onglet demandé par l'adresse (?tab=swim), par exemple en touchant une notification
+// Onglet demandé par l'adresse (?tab=sport), par exemple en touchant une notification
 const tabFromUrl = (url) => {
   try {
     const id = new URL(url, window.location.origin).searchParams.get('tab');
@@ -163,14 +162,9 @@ export default function App() {
             <MathsBoard />
           </Suspense>
         )}
-        {activeTab === 'swim' && (
+        {activeTab === 'sport' && (
           <Suspense fallback={<p className="tab-loading">Chargement…</p>}>
-            <SwimBoard />
-          </Suspense>
-        )}
-        {activeTab === 'renfo' && (
-          <Suspense fallback={<p className="tab-loading">Chargement…</p>}>
-            <RenfoBoard />
+            <SportBoard />
           </Suspense>
         )}
         {activeTab === 'blindtest' && (

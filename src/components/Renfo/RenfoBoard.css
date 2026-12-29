@@ -157,14 +157,6 @@
   }
 }
 
-.renfo-figure {
-  display: block;
-  width: 100%;
-  height: auto;
-  background: var(--bg-elevated);
-  border-radius: var(--radius);
-}
-
 .renfo-ex-body {
   display: flex;
   flex-direction: column;
@@ -375,74 +367,4 @@
 
 .renfo-run-bar.base {
   background: var(--text-tertiary);
-}
-
-/* ── Dessins ── */
-.renfo-figure line {
-  stroke-linecap: round;
-}
-
-.rf-near {
-  stroke: var(--text-primary);
-  stroke-width: 7;
-}
-
-.rf-far {
-  stroke: var(--text-tertiary);
-  stroke-width: 7;
-}
-
-.rf-trunk {
-  stroke: var(--text-primary);
-  stroke-width: 10;
-}
-
-.renfo-figure .rf-hot {
-  stroke: var(--danger);
-}
-
-.rf-head {
-  fill: var(--text-primary);
-}
-
-.rf-ghost {
-  opacity: 0.2;
-}
-
-.rf-ghost line {
-  stroke: var(--text-primary);
-}
-
-.rf-floor {
-  stroke: var(--border-strong);
-  stroke-width: 2.5;
-}
-
-.rf-arrow {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 2.5;
-  stroke-linecap: round;
-}
-
-.rf-arrowhead {
-  fill: var(--accent);
-}
-
-.rf-prop {
-  fill: var(--bg-card);
-  stroke: var(--text-tertiary);
-  stroke-width: 2.5;
-}
-
-.rf-prop-line {
-  fill: none;
-  stroke: var(--text-tertiary);
-  stroke-width: 3;
-  stroke-linecap: round;
-}
-
-.rf-sock {
-  fill: var(--accent);
-  opacity: 0.45;
 }

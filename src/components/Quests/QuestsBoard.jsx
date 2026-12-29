@@ -242,7 +242,7 @@ export default function QuestsBoard() {
     const { added, skipped, removed } = planQuestsToAdd(quests);
     const message =
       `Importer le plan Triathlon & Maths ?\n\n${added.length} quête(s) à créer, ` +
-      'les séances dans le planning (natation mar. + ven. 12h, vélo sam. 10h, course dim. 10h, ' +
+      'les séances dans le planning (' +
       'maths + culture chaque soir, batch cooking dim. 17h ; la case « Appart » dans les objectifs de chaque jour) ' +
       'et les objectifs de la semaine jusqu’au 22 novembre. ' +
       (removed.length > 0

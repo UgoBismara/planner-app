@@ -127,10 +127,10 @@ const PLAN_END = '2026-11-22';
 // days : 0 = lundi … 6 = dimanche, comme dans WeekPlanner
 export const PLAN_SWIM_EVENT = { id: 'plan_ev_swim', title: '🏊 Natation', days: [1, 4], time: '12:00', endTime: '13:00', color: '#1E88E5', questIds: ['plan_swim'] };
 
+// Natation, vélo et course n'y sont plus depuis le 2026-12-29 : toutes les séances sont dans
+// l'onglet Sport (sportPlan.js), et leurs récurrents de la Semaine s'arrêtent le 27 décembre.
+// L'import du plan ne doit pas les recréer.
 const PLAN_EVENTS = [
-  PLAN_SWIM_EVENT,
-  { id: 'plan_ev_bike', title: '🚴 Vélo', days: [5], time: '10:00', endTime: '11:30', color: '#43A047', questIds: ['plan_bike'] },
-  { id: 'plan_ev_run', title: '🏃 Course', days: [6], time: '10:00', endTime: '10:45', color: '#FB8C00', questIds: ['plan_run'] },
   {
     id: 'plan_ev_study',
     title: '🧮 Maths + 📚 Culture',

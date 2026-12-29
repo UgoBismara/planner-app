@@ -1,0 +1,179 @@
+// Vérifie le programme de l'onglet Sport avant de le livrer : chaque jour de la saison a ses
+// séances, les courses tombent le bon jour, les exercices sont tous expliqués et dessinés,
+// l'ultimate est bien lu dans le calendrier et les coches comptent pour les quêtes.
+// Usage : npm run check:sport (ajouter -- --list pour afficher le programme)
+import { parseDateKey, shiftDateKey } from '../src/data/quests.js';
+import {
+  CORE_LIST,
+  EXERCISES,
+  PHASES,
+  QUEST_OF_KIND,
+  RACES,
+  RENFO_LIST,
+  RENFO_SHORT_LIST,
+  SPORT_END,
+  SPORT_START,
+  TERMS,
+  WEEK_COUNT,
+  isUltimateEvent,
+  nextRace,
+  planDay,
+  sessionExercises,
+  ultimateOn,
+  weekIndexOf,
+  withPlanDone,
+  withQuestCounts,
+  withRecurringDone,
+  withWeekEventDone,
+} from '../src/data/sportPlan.js';
+import { FIGURES } from '../src/components/Sport/sportFigures.js';
+import { SEGMENT_LENGTHS, bodySegments, figureTop } from '../src/components/Renfo/renfoFigures.js';
+
+const errors = [];
+const fail = (where, message) => errors.push(`${where} : ${message}`);
+const list = process.argv.includes('--list');
+
+// ── Les jours de la saison ──
+if (parseDateKey(SPORT_START).getDay() !== 1) fail(SPORT_START, 'le programme ne commence pas un lundi');
+if (WEEK_COUNT !== 25) fail('programme', `${WEEK_COUNT} semaines au lieu de 25`);
+const covered = new Set();
+PHASES.forEach((p, i) => {
+  if (i > 0 && p.from !== PHASES[i - 1].to + 1) fail(p.id, 'phase pas collée à la précédente');
+  for (let w = p.from; w <= p.to; w += 1) covered.add(w);
+});
+for (let w = 1; w <= WEEK_COUNT; w += 1) if (!covered.has(w)) fail(`S${w}`, 'hors de toute phase');
+
+const counts = {};
+let checkable = 0;
+for (let key = SPORT_START; key <= SPORT_END; key = shiftDateKey(key, 1)) {
+  const day = planDay(key);
+  if (!day) {
+    fail(key, 'pas de programme ce jour-là');
+    continue;
+  }
+  const weekday = (parseDateKey(key).getDay() + 6) % 7;
+  const ids = new Set();
+  for (const s of day.sessions) {
+    if (ids.has(s.id)) fail(key, `deux séances avec le même identifiant « ${s.id} »`);
+    ids.add(s.id);
+    if (!s.title.trim()) fail(key, 'séance sans titre');
+    if (s.checkable && !s.detail.trim()) fail(key, `« ${s.title} » sans détail`);
+    if (/Ultimate|Tournoi/i.test(s.title)) fail(key, `l’ultimate « ${s.title} » doit venir du calendrier`);
+    if (s.kind === 'swim' && /^Natation [AB]/.test(s.title) && !s.swim) fail(key, 'séance de natation introuvable');
+    if (s.swim && s.swim.date !== key) fail(key, 'séance de natation d’un autre jour');
+    if (s.swim && weekday !== (s.swim.slot === 'A' ? 1 : 4)) fail(key, `natation ${s.swim.slot} pas le bon jour`);
+    if (s.kind === 'renfo' || s.kind === 'core') {
+      const exs = sessionExercises(s);
+      if (exs.length === 0) fail(key, `« ${s.title} » sans exercices`);
+      exs.forEach((ex) => !ex.name && fail(key, 'exercice inconnu'));
+    }
+    if (s.kind === 'race' && !RACES.some((r) => r.date === key)) fail(key, `course « ${s.title} » absente du calendrier des courses`);
+    if (s.checkable) checkable += 1;
+    counts[s.kind] = (counts[s.kind] ?? 0) + 1;
+  }
+  if (list) {
+    const line = day.sessions.map((s) => `${s.bonus ? '+' : ''}${s.title}`).join(' · ') || '—';
+    console.log(`${key} S${day.week + 1}${day.ult ? ` [ultimate : ${day.ult}]` : ''} ${line}`);
+  }
+}
+if (planDay(shiftDateKey(SPORT_START, -1)) || planDay(shiftDateKey(SPORT_END, 1))) fail('programme', 'un jour hors saison a des séances');
+
+// Les courses du printemps sont dans le programme, le jour J
+RACES.filter((r) => r.date <= SPORT_END).forEach((r) => {
+  const day = planDay(r.date);
+  if (!day?.sessions.some((s) => s.kind === 'race')) fail(r.date, `${r.name} absente du programme`);
+});
+if (nextRace('2027-02-13')?.date !== '2027-02-13') fail('nextRace', 'la course du jour doit compter');
+if (nextRace('2026-12-29')?.days !== 46) fail('nextRace', 'compte des jours faux');
+
+// Le Nordic progresse en janvier puis reste à 3 × 6
+const nordicOf = (key) => sessionExercises(planDay(key).sessions.find((s) => s.kind === 'renfo')).find((e) => e.id === 'nordic').dose;
+[['2027-01-01', '2 × 4'], ['2027-01-08', '2 × 5'], ['2027-01-15', '3 × 5'], ['2027-01-22', '3 × 6'], ['2027-03-19', '3 × 6']].forEach(
+  ([key, dose]) => nordicOf(key) !== dose && fail(key, `Nordic ${nordicOf(key)} au lieu de ${dose}`),
+);
+if (weekIndexOf('2026-12-28') !== 0 || weekIndexOf('2027-01-03') !== 0 || weekIndexOf('2027-01-04') !== 1) fail('weekIndexOf', 'semaine fausse');
+
+// ── Exercices et dessins ──
+for (const [id, ex] of Object.entries(EXERCISES)) {
+  for (const f of ['name', 'how', 'cue']) if (!ex[f]?.trim()) fail(id, `${f} vide`);
+  const fig = FIGURES[id];
+  if (!fig) {
+    fail(id, 'pas de dessin');
+    continue;
+  }
+  for (const [name, pose] of [['pose', fig.p], ['départ', fig.g]]) {
+    if (!pose) continue;
+    const segs = bodySegments(pose);
+    for (const s of segs) {
+      for (const [x, y] of [s.a, s.b]) {
+        if (!Number.isFinite(x) || !Number.isFinite(y)) fail(id, `${name} : point invalide`);
+        else if (x < 0 || x > 260 || y < 0 || y > 140) fail(id, `${name} : point hors du cadre (${x.toFixed(0)}, ${y.toFixed(0)})`);
+      }
+    }
+    const len = (s) => Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]);
+    const near = (v, l) => Math.abs(v - l) < 0.5;
+    if (!near(len(segs[6]), SEGMENT_LENGTHS.th)) fail(id, `${name} : cuisse de ${len(segs[6]).toFixed(1)}`);
+    if (!near(len(segs[7]), SEGMENT_LENGTHS.sh)) fail(id, `${name} : tibia de ${len(segs[7]).toFixed(1)}`);
+    if (!near(len(segs[9]), SEGMENT_LENGTHS.ua)) fail(id, `${name} : bras de ${len(segs[9]).toFixed(1)}`);
+    const trunk = len(segs[5]);
+    if (trunk < 30 || trunk > 40) fail(id, `${name} : tronc de ${trunk.toFixed(1)}`);
+  }
+  const top = figureTop(fig);
+  if (!(top >= 0 && top < 120)) fail(id, `haut du dessin incohérent (${top})`);
+}
+for (const id of Object.keys(FIGURES)) if (!EXERCISES[id]) fail(id, 'dessin sans exercice');
+for (const [id] of [...RENFO_LIST, ...RENFO_SHORT_LIST, ...CORE_LIST]) if (!EXERCISES[id]) fail(id, 'exercice de séance inconnu');
+// Les mots des séances : chacun sert au moins une fois
+const usedTerms = new Set();
+for (let key = SPORT_START; key <= SPORT_END; key = shiftDateKey(key, 1)) {
+  planDay(key).sessions.forEach((s) => TERMS.forEach((t) => t.match.test(`${s.title} ${s.detail}`) && usedTerms.add(t.id)));
+}
+TERMS.forEach((t) => !usedTerms.has(t.id) && fail(t.id, 'mot jamais utilisé dans les séances'));
+
+// ── Ultimate lu dans le calendrier ──
+const monday = parseDateKey('2027-01-04');
+const sunday13 = parseDateKey('2027-03-28'); // dimanche de la semaine 2027_12
+const mixte = { id: 'recur_mixte', title: 'Entrainement mixte', days: [0], time: '19:00', endTime: '21:00', startDate: '2026-09-13', questIds: ['plan_ultimate'] };
+const ended = { id: 'recur_open', title: 'Entraînement open', days: [3], time: '20:00', startDate: '2026-09-13', endDate: '2026-11-17' };
+const cal = { recurring: [mixte, ended], exceptions: [], overrides: {}, recurringDone: [] };
+let u = ultimateOn(monday, '2027-01-03', cal);
+if (u.length !== 1 || u[0].hours !== '19:00 – 21:00') fail('ultimate', 'mixte du lundi absent');
+if (ultimateOn(parseDateKey('2027-01-07'), '2027-01-06', cal).length) fail('ultimate', 'récurrent terminé encore lu');
+const occ = u[0].source.key;
+if (ultimateOn(monday, '2027-01-03', { ...cal, exceptions: [occ] }).length) fail('ultimate', 'occurrence supprimée encore lue');
+if (!ultimateOn(monday, '2027-01-03', { ...cal, recurringDone: [occ] })[0]?.done) fail('ultimate', 'coche de la Semaine pas lue');
+u = ultimateOn(monday, '2027-01-03', { ...cal, overrides: { [occ]: { title: 'Sélection mixte' } } });
+if (u[0]?.title !== 'Sélection mixte') fail('ultimate', 'titre modifié pas lu');
+// Tournoi de deux jours, posé le samedi dans la semaine
+const tournoi = { id: 'ev1', title: 'Mixte aller', allDay: true, endDayOffset: 1, done: true };
+const weekData = [[], [], [], [], [], [tournoi, { id: 'ev2', title: 'Laser Game Open 1' }], []];
+const sat = ultimateOn(parseDateKey('2027-03-27'), '2027-03-26', { ...cal, recurring: [], weekData });
+const sun = ultimateOn(sunday13, '2027-03-27', { ...cal, recurring: [], weekData });
+if (sat.length !== 1 || !sat[0].done) fail('tournoi', 'tournoi du samedi absent, ou laser game pris pour de l’ultimate');
+if (sun.length !== 1 || sun[0].source.day !== 5 || !sun[0].title.endsWith('2e jour')) fail('tournoi', '2e jour du tournoi absent');
+if (isUltimateEvent({ title: 'Impro' }) || !isUltimateEvent({ title: 'Hat de Noël' })) fail('ultimate', 'détection des titres');
+
+// ── Coches ──
+let store = withPlanDone({ done: {} }, '2027-01-05:run', true);
+if (!store.done['2027-01-05:run']) fail('coche', 'séance pas cochée');
+store = withPlanDone(store, '2027-01-05:run', false);
+if ('2027-01-05:run' in store.done) fail('coche', 'séance pas décochée');
+if (withRecurringDone(['a'], 'a', true).length !== 1 || withRecurringDone(['a'], 'a', false).length) fail('coche', 'récurrent');
+const wd = withWeekEventDone(weekData, 5, 'ev1', false);
+if (wd[5][0].done !== false || wd[5][1].done !== undefined || weekData[5][0].done !== true) fail('coche', 'événement de la semaine');
+const quests = [{ id: 'plan_run', type: 'weekly', perWeek: 1 }, { id: 'plan_core', type: 'habit' }];
+let log = withQuestCounts({}, quests, [QUEST_OF_KIND.run], '2027-01-06', true);
+if (log['2027-01-04']?.counts.plan_run !== 1 || log['2027-01-04'].targets.plan_run !== 1) fail('quête', 'course pas comptée dans sa semaine');
+log = withQuestCounts(log, quests, ['plan_run'], '2027-01-06', false);
+log = withQuestCounts(log, quests, ['plan_run'], '2027-01-06', false);
+if (log['2027-01-04'].counts.plan_run !== 0) fail('quête', 'compte négatif');
+if (Object.keys(withQuestCounts({}, quests, ['plan_core', 'inconnue'], '2027-01-06', true)).length) fail('quête', 'quête non hebdo comptée');
+
+if (errors.length) {
+  console.error(`✗ ${errors.length} problème(s) :\n${errors.map((e) => `  - ${e}`).join('\n')}`);
+  process.exit(1);
+}
+console.log(
+  `✓ Sport : ${WEEK_COUNT} semaines (${SPORT_START} → ${SPORT_END}), ${checkable} séances à cocher ` +
+    `(${Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ')}), ${Object.keys(EXERCISES).length} exercices dessinés, ultimate et coches vérifiés`,
+);

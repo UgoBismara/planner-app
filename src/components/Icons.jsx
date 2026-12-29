@@ -2,6 +2,7 @@
 // Les données gardent des identifiants (domaine, type de quête…) : l'icône
 // correspondante est choisie ici, pour que tout l'écran reste homogène.
 import {
+  Activity,
   Apple,
   Award,
   BatteryLow,
@@ -90,6 +91,7 @@ export const TabIcon = mapped(
     maths: Sigma,
     swim: Waves,
     renfo: Dumbbell,
+    sport: Activity,
     blindtest: Headphones,
     quiz: Brain,
     cards: Layers,

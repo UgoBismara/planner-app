@@ -4,7 +4,7 @@
 // lointaine (cheville), A / A2 pour le bras proche / lointain (main). Le genou et le coude
 // se placent tout seuls (cinématique inverse) ; b choisit de quel côté ils plient, f
 // l'angle du pied. g : position de départ, dessinée en transparence. acc : zone qui
-// travaille, en couleur (« leg » : cuisse proche, « core » : tronc). ar : flèches
+// travaille, en couleur (« leg » : cuisse proche, « calf » : mollet proche, « core » : tronc). ar : flèches
 // [x1, y1, x2, y2] ou [x1, y1, cx, cy, x2, y2], 'b' en dernier pour deux pointes.
 // props : meubles et chaussettes.
 
@@ -46,7 +46,7 @@ export function bodySegments(p) {
     seg(a2, t2, 'far'),
     seg(p.h, p.s, 'trunk', p.acc === 'core'),
     seg(p.h, k1, 'near', p.acc === 'leg'),
-    seg(k1, a1, 'near'),
+    seg(k1, a1, 'near', p.acc === 'calf'),
     seg(a1, t1, 'near'),
     seg(p.s, e1, 'near'),
     seg(e1, h1, 'near'),

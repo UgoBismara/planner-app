@@ -103,6 +103,7 @@ import {
 } from '../../data/quests';
 import { IDEAS_KEY, makeIdea } from '../../data/ideas';
 import { plannerWeekKey, dayActivities } from '../../data/eventReminders';
+import SportToday from '../Sport/SportToday';
 import { pushSupport, currentEndpoint, subscribePush, unsubscribePush, sendTestPush } from '../../data/pushClient';
 import { isRenfoRecurring } from '../../data/renfoPlan';
 import './TodayBoard.css';
@@ -122,7 +123,7 @@ const priorityOptions = (hasPlace) => PRIORITY_OPTIONS.map((o) => ({ ...o, disab
 
 const greeting = (d) => (d.getHours() < 12 ? 'Bonjour' : d.getHours() < 18 ? 'Bon après-midi' : 'Bonsoir');
 
-// onOpenTab : ouvre un autre onglet de l'appli (les exercices d'une séance Renfo)
+// onOpenTab : ouvre un autre onglet de l'appli (le programme de l'onglet Sport)
 export default function TodayBoard({ onOpenTab }) {
   // Horloge : la liste bascule à l'heure du taff, et le jour change à minuit
   const [now, setNow] = useState(() => new Date());
@@ -717,6 +718,9 @@ export default function TodayBoard({ onOpenTab }) {
           label={isTomorrow ? 'Choisir le boss de demain' : 'Choisir le boss du jour'}
         />
       )}
+
+      {/* Les séances de sport du jour (onglet Sport), à cocher sans changer d'onglet */}
+      <SportToday dayKey={focusKey} isTomorrow={isTomorrow} onOpenTab={onOpenTab} />
 
       {viewTasks.length === 0 && (
         <p className="td-empty">
@@ -1729,9 +1733,9 @@ function TaskRow({
         <StepList steps={steps} onToggle={(stepId) => onToggleStep(task.id, stepId)} />
       )}
 
-      {/* Séance du programme Renfo : les exercices (dessins, vidéos) à un tap */}
+      {/* Ancienne séance du programme Renfo : les exercices sont dans l'onglet Sport */}
       {rec && isRenfoRecurring(rec) && !task.done && !inbox && onOpenTab && (
-        <button type="button" className="td-link td-renfo-link" onClick={() => onOpenTab('renfo')}>
+        <button type="button" className="td-link td-renfo-link" onClick={() => onOpenTab('sport')}>
           <Dumbbell size={13} aria-hidden="true" /> Voir les exercices
         </button>
       )}
