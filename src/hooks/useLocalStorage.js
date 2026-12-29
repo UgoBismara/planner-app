@@ -357,6 +357,9 @@ if (typeof window !== 'undefined') {
   syncAll();
 }
 
+// Plus rien n'attend d'être envoyé pour key : le cloud a la dernière version écrite ici
+export const isSynced = (key) => unsyncedValue(key) === null && !pending.has(key) && !syncing.has(key);
+
 // Écriture ponctuelle sur n'importe quelle clé : données préparées hors de l'affichage
 // (une semaine qu'on ne regarde pas), écritures automatiques (ménage du jour,
 // récurrentes…). updater reçoit la version du cloud, lue sur le serveur dans la même

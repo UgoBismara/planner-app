@@ -30,7 +30,7 @@ export const writeLastSync = (iso) => {
 };
 
 // État de la synchro, partagé entre la synchro (montée une fois dans l'appli) et l'onglet
-let status = { busy: false, error: null, at: null, checked: 0 };
+let status = { busy: false, error: null, notice: null, at: null, checked: 0 };
 const listeners = new Set();
 export const setStravaStatus = (patch) => {
   status = { ...status, ...patch };
@@ -51,6 +51,18 @@ export const ERRORS = {
   setup: 'Le serveur n’a pas encore les clés de l’appli Strava.',
   failed: 'Strava ne répond pas : nouvel essai à la prochaine ouverture.',
 };
+// Après le retour de Strava. Sur l'iPhone, la page de retour s'ouvre souvent dans le
+// navigateur intégré, par-dessus l'appli installée : le lien doit être dans le cloud avant
+// qu'elle se ferme, l'appli le lit de là.
+export const NOTICES = {
+  linking: 'Branchement de Strava…',
+  linked: 'Strava est branché.',
+  linkedClose: 'Strava est branché : tu peux fermer cette page et revenir dans l’appli.',
+  linkPending: 'Strava est branché sur cette page, mais l’envoi vers l’appli n’est pas encore passé : garde-la ouverte un instant.',
+};
+export const isInstalledApp = () =>
+  window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
+
 export const errorCode = (e) => (ERRORS[e?.code] && e.code !== 'scope' && e.code !== 'refused' ? e.code : 'failed');
 
 export async function callStrava(body) {

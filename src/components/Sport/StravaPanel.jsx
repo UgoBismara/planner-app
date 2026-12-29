@@ -3,6 +3,7 @@ import { Link2, RefreshCw } from 'lucide-react';
 import {
   ERRORS,
   LOGIN_URL,
+  NOTICES,
   callStrava,
   requestStravaSync,
   useStravaConnection,
@@ -37,8 +38,9 @@ export function StravaTool() {
 
 // Une ligne sous les outils : ce que la dernière lecture a coché, ou ce qui bloque
 export function StravaNotice() {
-  const { error, checked, busy } = useStravaStatus();
+  const { error, notice, checked, busy } = useStravaStatus();
   if (error) return <p className="sp-hint sp-strava-error">{ERRORS[error]}</p>;
+  if (notice) return <p className={`sp-hint${notice === 'linkPending' ? ' sp-strava-error' : ''}`}>{NOTICES[notice]}</p>;
   if (!busy && checked > 0) {
     return (
       <p className="sp-hint">

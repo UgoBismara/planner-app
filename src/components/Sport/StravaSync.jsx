@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLocalStorage } from '../../hooks/useLocalStorage';
+import { flushPendingWrites, isSynced, useLocalStorage } from '../../hooks/useLocalStorage';
 import { QUESTS_KEY, WEEK_LOG_KEY } from '../../data/quests';
 import { QUEST_OF_KIND, SPORT_KEY, SPORT_START, emptySport, withQuestCounts } from '../../data/sportPlan';
 import { withStravaActivities } from '../../data/stravaMatch';
@@ -9,6 +9,7 @@ import {
   SYNC_EVENT,
   callStrava,
   errorCode,
+  isInstalledApp,
   readLastSync,
   readStravaReturn,
   setStravaStatus,
@@ -16,6 +17,7 @@ import {
 } from './stravaClient';
 
 const DAY = 86400000;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const OVERLAP = 3 * DAY; // une activité envoyée en retard sur Strava (montre restée hors ligne)
 let running = false;
 let returnHandled = false;
@@ -76,15 +78,20 @@ export default function StravaSync() {
       setStravaStatus({ error: 'scope' });
       return;
     }
-    setStravaStatus({ busy: true, error: null });
+    setStravaStatus({ busy: true, error: null, notice: 'linking' });
     callStrava({ action: 'exchange', code: ret.code, state: ret.state })
-      .then((d) => {
-        latest.current.setConn({ link: d.link, at: new Date().toISOString() });
+      .then(async (d) => {
         writeLastSync(null);
-        setStravaStatus({ busy: false });
+        // Gardé ici, et envoyé au cloud tout de suite, sans l'attente habituelle : cette page
+        // ne dit qu'elle peut se fermer qu'une fois le cloud servi
+        latest.current.setConn({ link: d.link, at: new Date().toISOString() });
+        flushPendingWrites();
+        for (let i = 0; i < 30 && !isSynced(STRAVA_KEY); i++) await sleep(1000);
+        const notice = !isSynced(STRAVA_KEY) ? 'linkPending' : isInstalledApp() ? 'linked' : 'linkedClose';
+        setStravaStatus({ busy: false, notice });
         run(true, d.link);
       })
-      .catch((e) => setStravaStatus({ busy: false, error: errorCode(e) }));
+      .catch((e) => setStravaStatus({ busy: false, notice: null, error: errorCode(e) }));
   }, [ret, run]);
 
   // Au lancement, au retour sur l'appli, sur demande
