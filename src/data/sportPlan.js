@@ -33,11 +33,41 @@ export const RACES = [
 
 // from, to : semaines du programme (1 = 28 déc. 2026)
 export const PHASES = [
-  { id: 'reprise', name: 'Reprise', from: 1, to: 5, goal: 'Retrouver le volume de course, réintégrer l’ultimate sans rechute et installer le renfo. Le seuil repart à 4′25-4′30, une allure tenable même sans être au top.' },
-  { id: 'route', name: 'Route', from: 6, to: 10, goal: 'Passer sous les 40 min au 10 km d’Oullins, à 4′00 par km : 30 secondes de mieux que ton record. Le 15 km de Saint-Germain sert de test, et le footing du mardi fait partie du plan.' },
-  { id: 'trail', name: 'Trail', from: 11, to: 15, goal: 'Passer du plat à la montagne : côtes, sorties longues avec dénivelé, descentes, et manger en courant, pour le Trail Beaujolais (30 à 35 km).' },
-  { id: 'tri', name: 'Triathlon S', from: 16, to: 23, goal: 'Le vélo et la natation prennent le relais, la course passe à deux sorties. Enchaînements, eau libre, et le tri S de Laffrey le 5 juin.' },
+  { id: 'reprise', name: 'Reprise', from: 1, to: 5, goal: 'Retrouver le volume de course, réintégrer l’ultimate sans rechute et installer le Nordic. Le seuil repart à 4′25-4′30, une allure tenable même sans être au top.' },
+  { id: 'route', name: 'Route', from: 6, to: 10, goal: 'Passer sous les 40 min au 10 km d’Oullins, à 4′00 par km, soit 30 secondes de mieux que ton record. Les séances à 4′00 arrivent, le seuil passe à 4′15-4′20, et le 15 km de Saint-Germain sert de test. Dans cette phase, le footing du mardi fait partie du plan.' },
+  { id: 'trail', name: 'Trail', from: 11, to: 15, goal: 'Passer du plat à la montagne : côtes, sorties longues avec dénivelé, descentes, et manger en courant. Pour le Trail Beaujolais, 30 à 35 km.' },
+  { id: 'tri', name: 'Triathlon S', from: 16, to: 23, goal: 'Le vélo et la natation prennent le relais, la course passe à deux sorties en plus de l’ultimate. Enchaînements, eau libre, et le tri S de Laffrey le 5 juin.' },
   { id: 'fin', name: 'Fin de saison ultimate', from: 24, to: 25, goal: 'Récupérer du triathlon, jouer le N1, puis souffler avant l’été.' },
+];
+
+// La semaine type, et la version des semaines sans énergie
+export const WEEK_FRAME =
+  'Lundi l’ultimate mixte, mardi et vendredi la natation, mercredi la séance de course, jeudi repos, samedi le vélo, dimanche la sortie longue. L’ultimate suit ton planner, entraînements et tournois. Ce qui est marqué bonus se fait si l’envie est là.';
+export const LOW_ENERGY_WEEK =
+  'Les semaines sans énergie : l’ultimate du lundi, une natation, un vélo (même 45 min), la sortie longue et le renfo du vendredi. Ça garde le fil des trois sports du triathlon, sans rien rattraper.';
+
+export const RULES = [
+  { title: 'L’ultimate compte comme une séance de vitesse.', text: 'En course à pied, le reste est surtout facile : environ 80 % du temps en EF.' },
+  { title: 'Une semaine qui déraille ne se rattrape pas.', text: 'On garde la séance du mercredi et la sortie longue, le reste saute.' },
+  { title: 'Le week-end de tournoi remplace la sortie longue.', text: 'Le lundi d’après est léger, ou repos.' },
+  { title: 'Une semaine plus légère toutes les 4 à 5 semaines.', text: 'Elles sont déjà dans le plan, et les semaines de course en font office.' },
+  { title: 'Au-delà de 1 h 30, on mange en route.', text: 'Un gel ou une barre toutes les 30 à 40 min : pour le trail, c’est un entraînement à part entière.' },
+  { title: 'Le jeudi, c’est repos.', text: 'Le seul jour sans rien, juste après la séance du mercredi. Si un entraînement d’ultimate s’ajoute ce jour-là dans ton planner, il prend sa place.' },
+  { title: 'Les durées sont des repères.', text: 'Un jour de fatigue, on raccourcit.' },
+];
+
+// Après le programme du printemps : les deux blocs encore à écrire
+export const AFTER_JUNE = [
+  {
+    name: 'Triathlon M',
+    when: 'Dimanche 29 août, date provisoire',
+    text: '1,5 km, 40 km, 10 km. Un bloc de 10 semaines à partir du 21 juin, quand la saison d’ultimate s’arrête : deux sorties vélo par semaine (la longue jusqu’à 2 h 30 à 3 h), de l’eau libre chaque semaine, un enchaînement toutes les deux semaines, et la course à deux ou trois sorties. La phase 5 de la natation, vers le M, reste à écrire.',
+  },
+  {
+    name: 'Trail de 50 km',
+    when: 'Date à choisir',
+    text: 'Le bloc le plus long : 12 semaines, des sorties longues jusqu’à 4 h 30 à 5 h, des week-ends à deux sorties enchaînées, beaucoup de dénivelé et de descente. Une course entre mi-octobre et mi-novembre laisse 7 à 10 semaines après le M, et le vélo de l’été sert de base. Le bloc s’écrit dès que la course est choisie.',
+  },
 ];
 
 // ── Séances ─────────────────────────────────────────────────────────────────────
@@ -463,11 +493,23 @@ export const WARMUP = [
 ];
 
 // Si l'ischio tire
+// Le risque de rechute, depuis la reprise de l'ultimate
+export const ISCHIO_NOTE =
+  'Tu sprintes sans douleur, l’ultimate reprend. Le risque de rechute reste le plus fort dans les deux mois qui suivent la reprise, donc jusqu’à fin février environ.';
+
 export const ISCHIO_SIGNALS = [
   'Pendant une séance : elle devient de l’EF, sans vitesse.',
   'Douleur au-dessus de 3 sur 10, ou pire le lendemain matin : quelques jours sans vitesse ni ultimate, et le renfo en version courte.',
   'Un « clac », un gros bleu ou une faiblesse : consultation rapide.',
 ];
+
+// Comment lire une séance de course
+export const READING = {
+  example: '« 3 × 8 min à 4′25 (2 min de trot entre) »',
+  text: 'Trois fois 8 minutes à 4′25 par km, avec 2 minutes de trot entre chaque. Chaque séance donne l’échauffement, la partie principale et le retour au calme ; la durée après le point (« · 55 min ») est celle de la séance entière.',
+};
+export const PACES_INTRO =
+  'Ton record est à 40′30, ton dernier 10 km à 43′30, un jour sans forme. Les allures partent de là et montent par paliers jusqu’à 4′00 par km, l’allure du sous 40 min.';
 
 // Les mots des séances de course et de vélo. match : repère le mot dans une séance.
 export const TERMS = [

@@ -511,6 +511,59 @@
   color: var(--text-secondary);
 }
 
+.sp-phases,
+.sp-rules {
+  display: grid;
+  gap: 0.55rem;
+  padding-left: 1.1rem;
+}
+
+.sp-phases strong,
+.sp-after strong {
+  display: block;
+  color: var(--text-primary);
+}
+
+.sp-phases strong span {
+  font-weight: 500;
+  color: var(--text-tertiary);
+}
+
+.sp-phases li.on strong span {
+  color: var(--accent);
+}
+
+.sp-phases small,
+.sp-after small {
+  display: block;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.sp-rules strong {
+  color: var(--text-primary);
+}
+
+.sp-after {
+  margin-bottom: 0.75rem;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.sp-after small {
+  color: var(--k-race);
+  font-weight: 600;
+}
+
+.sp-after p {
+  margin: 0.25rem 0 0;
+}
+
+.sp-fold > p + p {
+  margin-top: -0.35rem;
+}
+
 /* ── Allures ── */
 .sp-paces {
   display: grid;

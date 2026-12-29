@@ -2,17 +2,25 @@ import { useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { dateKey } from '../../data/today';
 import {
+  AFTER_JUNE,
   CORE_LIST,
   EXERCISES,
+  ISCHIO_NOTE,
   ISCHIO_SIGNALS,
+  LOW_ENERGY_WEEK,
   PACES,
+  PACES_INTRO,
+  PHASES,
   RACES,
+  READING,
   RENFO_LIST,
   RENFO_SHORT_LIST,
+  RULES,
   SWIM_DRILLS,
   TERMS,
   WARMUP,
   WEEK_COUNT,
+  WEEK_FRAME,
   nextRace,
   phaseOfWeek,
   weekIndexOf,
@@ -144,15 +152,57 @@ function PlanView({ week, current, todayKey, onWeek }) {
         ))}
       </ol>
 
-      {phase && (
-        <details className="sp-fold">
-          <summary>
-            Phase {phase.name} : le but <ChevronDown size={15} aria-hidden="true" />
-          </summary>
-          <p>{phase.goal}</p>
-        </details>
-      )}
+      <Fold title="Les phases de la saison">
+        <ol className="sp-phases">
+          {PHASES.map((p) => (
+            <li key={p.id} className={p.id === phase?.id ? 'on' : ''}>
+              <strong>
+                {p.name}
+                <span>
+                  {' '}
+                  · {shortDate(weekStart(p.from - 1))} – {shortDate(shiftDateKey(weekStart(p.to - 1), 6))}
+                  {p.id === phase?.id ? ' · cette semaine' : ''}
+                </span>
+              </strong>
+              <small>{p.goal}</small>
+            </li>
+          ))}
+        </ol>
+      </Fold>
+      <Fold title="La semaine type">
+        <p>{WEEK_FRAME}</p>
+        <p>{LOW_ENERGY_WEEK}</p>
+      </Fold>
+      <Fold title="Les règles du jeu">
+        <ul className="sp-rules">
+          {RULES.map((r) => (
+            <li key={r.title}>
+              <strong>{r.title}</strong> {r.text}
+            </li>
+          ))}
+        </ul>
+      </Fold>
+      <Fold title="Après juin : le triathlon M, puis le 50 km">
+        {AFTER_JUNE.map((b) => (
+          <div key={b.name} className="sp-after">
+            <strong>{b.name}</strong>
+            <small>{b.when}</small>
+            <p>{b.text}</p>
+          </div>
+        ))}
+      </Fold>
     </>
+  );
+}
+
+function Fold({ title, children }) {
+  return (
+    <details className="sp-fold">
+      <summary>
+        {title} <ChevronDown size={15} aria-hidden="true" />
+      </summary>
+      {children}
+    </details>
   );
 }
 
@@ -170,8 +220,8 @@ function ExercisesView() {
     <>
       <p className="sp-intro">
         <strong>Renfo coureur</strong>, 25 min le vendredi. <strong>Version courte</strong>, 15 min le mardi des semaines
-        de course ou de tournoi. <strong>Gainage</strong>, 10 min le mardi. Le Nordic monte de 2 × 4 à 3 × 6 en janvier :
-        la séance du jour donne le bon dosage.
+        de course ou de tournoi. <strong>Gainage</strong>, 10 min le mardi. Le Nordic démarre doucement : 2 × 4 la 1re
+        semaine, 2 × 5 la 2e, 3 × 5 la 3e, puis 3 × 6 toute la saison.
       </p>
       <ul className="sp-ex-list">
         {Object.values(EXERCISES).map((ex) => (
@@ -195,6 +245,10 @@ function ExercisesView() {
           Course et vélo : les mots des séances <ChevronDown size={15} aria-hidden="true" />
         </summary>
         <dl className="sp-terms">
+          <div>
+            <dt>{READING.example}</dt>
+            <dd>{READING.text}</dd>
+          </div>
           {TERMS.map((t) => (
             <div key={t.id}>
               <dt>{t.name}</dt>
@@ -222,6 +276,7 @@ function ExercisesView() {
         <summary>
           Si l’ischio tire <ChevronDown size={15} aria-hidden="true" />
         </summary>
+        <p>{ISCHIO_NOTE}</p>
         <ul className="sp-steps">
           {ISCHIO_SIGNALS.map((s) => (
             <li key={s}>{s}</li>
@@ -236,7 +291,7 @@ function PacesView({ todayKey }) {
   return (
     <>
       <p className="sp-intro">
-        Les allures des séances, en minutes par kilomètre. En côte, on court à l’effort : l’allure ne veut plus rien dire.
+        {PACES_INTRO} En minutes par kilomètre ; en côte, on court à l’effort : l’allure ne veut plus rien dire.
       </p>
       <ul className="sp-paces">
         {PACES.map((p) => (
@@ -267,7 +322,7 @@ function PacesView({ todayKey }) {
           </li>
         ))}
       </ul>
-      <p className="sp-hint">Le trail de 50 km n’a pas encore de date : son bloc s’ajoutera quand elle sera choisie.</p>
+      <p className="sp-hint">Le tri M et le 50 km : dans Programme, « Après juin ».</p>
     </>
   );
 }
