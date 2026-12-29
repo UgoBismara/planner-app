@@ -28,8 +28,10 @@ export default defineConfig({
       workbox: {
         // Affichage des notifications du téléphone (onglet Aujourd'hui)
         importScripts: ['push-sw.js'],
-        // Page de récupération et retour de la connexion Spotify : jamais remplacées par l'appli
-        navigateFallbackDenylist: [/^\/recuperer/, /^\/spotify-callback/],
+        // Page de récupération, retour de la connexion Spotify et fonctions du serveur (le
+        // bouton « Brancher Strava » ouvre /api/strava, qui renvoie vers Strava) : jamais
+        // remplacés par l'appli
+        navigateFallbackDenylist: [/^\/recuperer/, /^\/spotify-callback/, /^\/api\//],
         // Police : seuls les sous-ensembles latins servent au français. Polices KaTeX :
         // l'onglet Maths doit afficher ses formules hors ligne.
         globPatterns: [
