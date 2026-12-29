@@ -1,13 +1,20 @@
 import { useState } from 'react';
 import { Check, ChevronDown, Play } from 'lucide-react';
 import { WARMUP, sessionExercises, swimLines, termsOf, videoUrl } from '../../data/sportPlan';
+import { parseDateKey } from '../../data/quests';
 import Figure from '../Renfo/Figure';
 import { FIGURES } from './sportFigures';
 
-// Une séance : la coche, le titre et le détail ; un tap ouvre l'explication
-export function SessionRow({ item, onToggle }) {
+const LETTERS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
+const weekday = (key) => parseDateKey(key).toLocaleDateString('fr-FR', { weekday: 'long' });
+
+// Une séance : la coche, le titre et le détail ; un tap ouvre l'explication. Avec onMove
+// et weekKeys (les 7 jours de sa semaine), une séance du programme change de jour ;
+// arrange : la rangée des jours est affichée sans ouvrir la séance.
+export function SessionRow({ item, onToggle, weekKeys, onMove, arrange = false }) {
   const [open, setOpen] = useState(false);
   const detail = item.kind === 'ult' ? [item.hours, item.advice].filter(Boolean).join(' · ') : item.detail;
+  const movable = Boolean(onMove && weekKeys) && item.kind !== 'ult';
   if (!item.checkable) {
     return (
       <p className="sp-rest">
@@ -16,6 +23,7 @@ export function SessionRow({ item, onToggle }) {
       </p>
     );
   }
+  const picker = movable && <DayPicker item={item} weekKeys={weekKeys} onMove={(k) => onMove(item, k)} />;
   return (
     <div className={`sp-item k-${item.kind}${item.done ? ' done' : ''}`}>
       <div className="sp-item-row">
@@ -32,12 +40,47 @@ export function SessionRow({ item, onToggle }) {
           <span className="sp-item-title">
             {item.title}
             {item.bonus && <em className="sp-bonus">bonus</em>}
+            {item.movedFrom && <em className="sp-bonus sp-moved">prévue {weekday(item.movedFrom)}</em>}
           </span>
           {detail && <span className="sp-item-detail">{detail}</span>}
         </button>
         <ChevronDown size={16} className={`sp-chevron${open ? ' open' : ''}`} aria-hidden="true" />
       </div>
-      {open && <SessionDetails item={item} />}
+      {arrange && picker}
+      {open && (
+        <>
+          {!arrange && picker}
+          {item.kind === 'ult' && onMove && (
+            <p className="sp-hint sp-details">L’ultimate vient de ton calendrier : il se déplace dans la Semaine.</p>
+          )}
+          <SessionDetails item={item} />
+        </>
+      )}
+    </div>
+  );
+}
+
+// La rangée L M M J V S D : le jour où la séance est faite, et un point sous le jour prévu
+function DayPicker({ item, weekKeys, onMove }) {
+  return (
+    <div className="sp-move" role="group" aria-label={`Jour de la séance « ${item.title} »`}>
+      <span className="sp-move-label">Jour</span>
+      {weekKeys.map((k, i) => {
+        const on = k === item.day;
+        const planned = k === item.key;
+        return (
+          <button
+            key={k}
+            type="button"
+            className={`${on ? 'on' : ''}${planned ? ' planned' : ''}`}
+            aria-pressed={on}
+            aria-label={`${weekday(k)}${planned ? ', le jour prévu' : ''}`}
+            onClick={() => !on && onMove(k)}
+          >
+            {LETTERS[i]}
+          </button>
+        );
+      })}
     </div>
   );
 }

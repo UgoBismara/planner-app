@@ -68,7 +68,8 @@ Sport (saison 2027, onglet construit le 29 déc.) : tout le programme route, tra
 - Bloc d’été : tri M (29 août, date provisoire) et trail de 50 km, à écrire quand la date du 50 km sera choisie
 - Entraînement open du jeudi ajouté au calendrier à partir du 14 janv. : le jeudi était le jour de repos du programme ; voir avec Ugo s’il faut alléger un autre jour (footing bonus du mardi, renfo du vendredi le lendemain)
 - Vidéos pour les mollets sur une marche et les fentes arrière (les 6 autres exercices ont la leur)
-- Séance faite un autre jour que prévu : on la coche à sa date prévue, rien pour la déplacer
+- [x] Déplacer une séance à un autre jour de sa semaine (rangée L M M J V S D, mode « Répartir la semaine », « Comme prévu »), le 29 déc.
+- Déplacer une séance vers une autre semaine : pas prévu (la quête hebdo compterait dans la mauvaise semaine)
 - npm run check:sport avant de livrer une modification du programme
 
 Natation (onglet retiré des menus le 29 déc., ses séances sont dans l’onglet Sport) :

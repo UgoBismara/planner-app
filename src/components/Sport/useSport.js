@@ -7,12 +7,14 @@ import {
   SPORT_KEY,
   emptySport,
   isPlanDone,
-  planDay,
+  planWeek,
   ultimateOn,
+  withMove,
   withPlanDone,
   withQuestCounts,
   withRecurringDone,
   withWeekEventDone,
+  withoutMoves,
 } from '../../data/sportPlan';
 
 // Les séances d'une semaine (lundi = monday), programme et ultimate du calendrier, avec
@@ -30,19 +32,22 @@ export function useSportWeek(monday) {
   const [, setWeekLog] = useLocalStorage(WEEK_LOG_KEY, {});
 
   const calendar = { weekData, recurring, exceptions, overrides, recurringDone };
-  const days = Array.from({ length: 7 }, (_, j) => {
-    const key = shiftDateKey(monday, j);
+  const days = planWeek(monday, store).map(({ key, plan, sessions: planned }) => {
     const date = parseDateKey(key);
-    const plan = planDay(key);
-    const ultimate = ultimateOn(date, weekPlannerDayKey(date), calendar).map((u) => ({ ...u, key, advice: plan?.ult ?? null }));
+    const ultimate = ultimateOn(date, weekPlannerDayKey(date), calendar).map((u) => ({
+      ...u,
+      key,
+      day: key,
+      advice: plan?.ult ?? null,
+    }));
     // Un jour de repos du programme où le calendrier a de l'ultimate : on ne garde que l'ultimate
-    const sessions = (plan?.sessions ?? [])
+    const sessions = planned
       .filter((s) => !(ultimate.length > 0 && s.kind === 'rest'))
       .map((s) => ({ ...s, done: s.checkable && isPlanDone(store, s.id) }));
     // L'ultimate en dernier : c'est le soir
-    const items = [...sessions, ...ultimate];
-    return { key, date, plan, items };
+    return { key, date, plan, items: [...sessions, ...ultimate] };
   });
+  const weekKeys = days.map((d) => d.key);
 
   const toggle = (item) => {
     const done = !item.done;
@@ -60,5 +65,9 @@ export function useSportWeek(monday) {
     if (questId) setWeekLog((prev) => withQuestCounts(prev, quests, [questId], item.key, done));
   };
 
-  return { days, toggle };
+  // Une séance du programme change de jour dans sa semaine ; l'ultimate se déplace dans la Semaine
+  const move = (item, toKey) => setStore((prev) => withMove(prev, item.id, item.key, toKey));
+  const resetMoves = (ids) => setStore((prev) => withoutMoves(prev, ids));
+
+  return { days, weekKeys, toggle, move, resetMoves };
 }

@@ -16,9 +16,10 @@ import { emptyWeek, parseDateKey, shiftDateKey, typeOf, weekKeyOf } from './ques
 import { plannerWeekKey } from './eventReminders.js';
 import { occurrenceKey } from './recurringSeries.js';
 
-// Séances du programme cochées : { done: { [id de séance]: true } }
+// Séances du programme cochées et déplacées :
+// { done: { [id de séance]: true }, moves: { [id de séance]: jour où elle est faite } }
 export const SPORT_KEY = 'planner_sport';
-export const emptySport = () => ({ done: {} });
+export const emptySport = () => ({ done: {}, moves: {} });
 
 // Lundi de la semaine 1 du programme
 export const SPORT_START = '2026-12-28';
@@ -314,6 +315,44 @@ export function planDay(key) {
     ult: specs.find((s) => s.startsWith('~'))?.slice(1) ?? null,
     sessions: specs.filter((s) => !s.startsWith('~')).map((s) => toSession(s, key)),
   };
+}
+
+// ── Séances déplacées ───────────────────────────────────────────────────────────
+// Une séance se déplace à un autre jour de sa semaine (2026-12-29, pour répartir le
+// programme selon sa semaine). Elle garde son id, donc sa coche ; movedFrom dit son jour
+// prévu. Un déplacement vers une autre semaine est ignoré.
+export const withMove = (store, id, fromKey, toKey) => {
+  const moves = { ...(store?.moves ?? {}) };
+  if (toKey === fromKey) delete moves[id];
+  else moves[id] = toKey;
+  return { ...(store ?? {}), moves };
+};
+
+export const withoutMoves = (store, ids) => {
+  const moves = { ...(store?.moves ?? {}) };
+  ids.forEach((id) => delete moves[id]);
+  return { ...(store ?? {}), moves };
+};
+
+// La semaine du programme qui commence ce lundi, déplacements compris : 7 jours
+// { key, plan, sessions }. Chaque séance porte day, le jour où elle est affichée. Un
+// repos ou un « libre » laisse la place à une séance qui arrive ce jour-là.
+export function planWeek(monday, store) {
+  const keys = Array.from({ length: 7 }, (_, j) => shiftDateKey(monday, j));
+  const moves = store?.moves ?? {};
+  const plans = keys.map(planDay);
+  const all = plans.flatMap((plan) => plan?.sessions ?? []);
+  const dayOf = (s) => {
+    const to = s.checkable ? moves[s.id] : null;
+    return to && to !== s.key && keys.includes(to) && keys.includes(s.key) ? to : s.key;
+  };
+  return keys.map((key, j) => {
+    const own = all.filter((s) => s.key === key && dayOf(s) === key);
+    const moved = all.filter((s) => s.key !== key && dayOf(s) === key).map((s) => ({ ...s, movedFrom: s.key }));
+    const sessions = [...own, ...moved].map((s) => ({ ...s, day: key }));
+    const busy = sessions.some((s) => s.checkable);
+    return { key, plan: plans[j], sessions: busy ? sessions.filter((s) => s.checkable) : sessions };
+  });
 }
 
 // ── Ultimate, d'après le calendrier de la Semaine ─────────────────────────────────

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, Undo2 } from 'lucide-react';
 import { dateKey } from '../../data/today';
 import {
   AFTER_JUNE,
@@ -94,12 +94,14 @@ export default function SportBoard() {
 
 function PlanView({ week, current, todayKey, onWeek }) {
   const monday = weekStart(week);
-  const { days, toggle } = useSportWeek(monday);
+  const { days, weekKeys, toggle, move, resetMoves } = useSportWeek(monday);
+  const [arrange, setArrange] = useState(false);
   const info = weekInfo(week);
   const phase = phaseOfWeek(week);
   const items = days.flatMap((d) => d.items).filter((i) => i.checkable);
   const done = items.filter((i) => i.done).length;
   const planned = items.filter((i) => !i.bonus || i.done).length;
+  const movedIds = items.filter((i) => i.movedFrom).map((i) => i.id);
   const ended = todayKey > shiftDateKey(weekStart(WEEK_COUNT - 1), 6);
 
   return (
@@ -129,10 +131,30 @@ function PlanView({ week, current, todayKey, onWeek }) {
           <ChevronRight size={18} />
         </button>
       </div>
-      {week !== current && (
-        <button type="button" className="sp-back" onClick={() => onWeek(current)}>
-          Revenir à cette semaine
+      <div className="sp-tools">
+        {week !== current && (
+          <button type="button" className="sp-tool link" onClick={() => onWeek(current)}>
+            Revenir à cette semaine
+          </button>
+        )}
+        <button
+          type="button"
+          className={`sp-tool${arrange ? ' on' : ''}`}
+          aria-pressed={arrange}
+          onClick={() => setArrange((a) => !a)}
+        >
+          <ArrowLeftRight size={14} aria-hidden="true" /> {arrange ? 'Fini' : 'Répartir la semaine'}
         </button>
+        {movedIds.length > 0 && (
+          <button type="button" className="sp-tool" onClick={() => resetMoves(movedIds)}>
+            <Undo2 size={14} aria-hidden="true" /> Comme prévu
+          </button>
+        )}
+      </div>
+      {arrange && (
+        <p className="sp-hint sp-arrange-hint">
+          Touche le jour où tu fais chaque séance ; le point marque le jour prévu. L’ultimate se déplace dans la Semaine.
+        </p>
       )}
       {info?.n && <p className="sp-note">{info.n}</p>}
 
@@ -146,7 +168,16 @@ function PlanView({ week, current, todayKey, onWeek }) {
             {d.items.length === 0 ? (
               <p className="sp-rest">Repos</p>
             ) : (
-              d.items.map((item) => <SessionRow key={item.id} item={item} onToggle={() => toggle(item)} />)
+              d.items.map((item) => (
+                <SessionRow
+                  key={item.id}
+                  item={item}
+                  onToggle={() => toggle(item)}
+                  weekKeys={weekKeys}
+                  onMove={move}
+                  arrange={arrange}
+                />
+              ))
             )}
           </li>
         ))}

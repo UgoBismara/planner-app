@@ -18,13 +18,16 @@ import {
   isUltimateEvent,
   nextRace,
   planDay,
+  planWeek,
   sessionExercises,
   ultimateOn,
   weekIndexOf,
   withPlanDone,
   withQuestCounts,
   withRecurringDone,
+  withMove,
   withWeekEventDone,
+  withoutMoves,
 } from '../src/data/sportPlan.js';
 import { FIGURES } from '../src/components/Sport/sportFigures.js';
 import { SEGMENT_LENGTHS, bodySegments, figureTop } from '../src/components/Renfo/renfoFigures.js';
@@ -169,11 +172,37 @@ log = withQuestCounts(log, quests, ['plan_run'], '2027-01-06', false);
 if (log['2027-01-04'].counts.plan_run !== 0) fail('quête', 'compte négatif');
 if (Object.keys(withQuestCounts({}, quests, ['plan_core', 'inconnue'], '2027-01-06', true)).length) fail('quête', 'quête non hebdo comptée');
 
+// ── Séances déplacées ──
+// Semaine 2 (4-10 janv.) : le seuil du mercredi passe au jeudi (repos), la natation B du
+// vendredi au samedi ; un déplacement vers une autre semaine est ignoré
+const w2 = '2027-01-04';
+const ids = (day) => day.sessions.map((s) => s.id);
+let moved = withMove({ done: { '2027-01-06:run': true } }, '2027-01-06:run', '2027-01-06', '2027-01-07');
+moved = withMove(moved, '2027-01-08:swim', '2027-01-08', '2027-01-09');
+moved = withMove(moved, '2027-01-10:run', '2027-01-10', '2027-01-12');
+let wk = planWeek(w2, moved);
+if (ids(wk[2]).includes('2027-01-06:run') || !ids(wk[3]).includes('2027-01-06:run')) fail('déplacement', 'le seuil n’est pas passé au jeudi');
+if (wk[3].sessions.some((s) => s.kind === 'rest')) fail('déplacement', 'le repos du jeudi reste affiché à côté d’une séance');
+if (wk[3].sessions.find((s) => s.id === '2027-01-06:run')?.movedFrom !== '2027-01-06') fail('déplacement', 'jour prévu perdu');
+if (wk[3].sessions.find((s) => s.id === '2027-01-06:run')?.day !== '2027-01-07') fail('déplacement', 'jour affiché faux');
+if (wk[2].sessions.length !== 0) fail('déplacement', 'le mercredi vidé garde quelque chose');
+if (!ids(wk[5]).includes('2027-01-08:swim') || ids(wk[5]).indexOf('2027-01-08:swim') < ids(wk[5]).indexOf('2027-01-09:bike')) fail('déplacement', 'la natation arrive après la séance du jour');
+if (!ids(wk[6]).includes('2027-01-10:run')) fail('déplacement', 'un déplacement vers une autre semaine doit être ignoré');
+if (!moved.done['2027-01-06:run']) fail('déplacement', 'la coche est perdue');
+const total = (w) => w.reduce((n, d) => n + d.sessions.filter((s) => s.checkable).length, 0);
+if (total(wk) !== total(planWeek(w2, { done: {} }))) fail('déplacement', 'des séances disparaissent ou se doublent');
+moved = withMove(moved, '2027-01-06:run', '2027-01-06', '2027-01-06');
+if ('2027-01-06:run' in moved.moves) fail('déplacement', 'revenir au jour prévu doit effacer le déplacement');
+moved = withoutMoves(moved, ['2027-01-08:swim', '2027-01-10:run']);
+if (Object.keys(moved.moves).length) fail('déplacement', '« Comme prévu » n’efface pas tout');
+wk = planWeek(w2, undefined);
+if (total(wk) === 0 || wk[3].sessions[0]?.kind !== 'rest') fail('déplacement', 'semaine sans déplacements fausse');
+
 if (errors.length) {
   console.error(`✗ ${errors.length} problème(s) :\n${errors.map((e) => `  - ${e}`).join('\n')}`);
   process.exit(1);
 }
 console.log(
   `✓ Sport : ${WEEK_COUNT} semaines (${SPORT_START} → ${SPORT_END}), ${checkable} séances à cocher ` +
-    `(${Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ')}), ${Object.keys(EXERCISES).length} exercices dessinés, ultimate et coches vérifiés`,
+    `(${Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ')}), ${Object.keys(EXERCISES).length} exercices dessinés, ultimate, coches et déplacements vérifiés`,
 );

@@ -7,7 +7,7 @@ import './SportBoard.css';
 // Carte « Sport » d'Aujourd'hui : les séances du jour affiché (programme et ultimate du
 // calendrier), à cocher ici comme dans l'onglet Sport. Rien les jours de repos.
 export default function SportToday({ dayKey, isTomorrow = false, onOpenTab }) {
-  const { days, toggle } = useSportWeek(weekStart(weekIndexOf(dayKey)));
+  const { days, weekKeys, toggle, move } = useSportWeek(weekStart(weekIndexOf(dayKey)));
   const day = days.find((d) => d.key === dayKey);
   const items = (day?.items ?? []).filter((it) => it.checkable);
   if (items.length === 0) return null;
@@ -24,7 +24,7 @@ export default function SportToday({ dayKey, isTomorrow = false, onOpenTab }) {
         )}
       </div>
       {items.map((item) => (
-        <SessionRow key={item.id} item={item} onToggle={() => toggle(item)} />
+        <SessionRow key={item.id} item={item} onToggle={() => toggle(item)} weekKeys={weekKeys} onMove={move} />
       ))}
     </section>
   );
