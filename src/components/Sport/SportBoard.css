@@ -237,9 +237,38 @@
   outline-offset: 2px;
 }
 
-.sp-moved {
+/* Plus précis que .sp-bonus, défini plus bas */
+.sp-bonus.sp-moved {
   background: var(--accent-soft);
   color: var(--accent);
+}
+
+/* Cochée par une activité Strava */
+.sp-bonus.sp-strava {
+  background: rgba(252, 76, 2, 0.14);
+  color: #fc4c02;
+}
+
+.sp-strava-error {
+  color: var(--danger);
+}
+
+a.sp-tool {
+  text-decoration: none;
+}
+
+.sp-tool:disabled {
+  opacity: 0.6;
+}
+
+.sp-spin {
+  animation: sp-spin 0.9s linear infinite;
+}
+
+@keyframes sp-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .sp-days {

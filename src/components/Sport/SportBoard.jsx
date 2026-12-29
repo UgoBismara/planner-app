@@ -31,6 +31,8 @@ import {
 import { parseDateKey, shiftDateKey } from '../../data/quests';
 import { ExerciseCard, SessionRow } from './SportSession';
 import { useSportWeek } from './useSport';
+import { StravaDetails, StravaNotice, StravaTool } from './StravaPanel';
+import { useStravaConnection } from './stravaClient';
 import './SportBoard.css';
 
 const VIEWS = [
@@ -104,6 +106,7 @@ function PlanView({ week, current, todayKey, onWeek }) {
   const planned = items.filter((i) => !i.bonus || i.done).length;
   const movedIds = items.filter((i) => i.movedFrom).map((i) => i.id);
   const ended = todayKey > shiftDateKey(weekStart(WEEK_COUNT - 1), 6);
+  const [strava] = useStravaConnection();
 
   return (
     <>
@@ -151,7 +154,9 @@ function PlanView({ week, current, todayKey, onWeek }) {
             <Undo2 size={14} aria-hidden="true" /> Comme prévu
           </button>
         )}
+        <StravaTool />
       </div>
+      <StravaNotice />
       {arrange && (
         <p className="sp-hint sp-arrange-hint">
           Touche le jour où tu fais chaque séance ; le point marque le jour prévu. L’ultimate se déplace dans la Semaine.
@@ -233,6 +238,11 @@ function PlanView({ week, current, todayKey, onWeek }) {
           </div>
         ))}
       </Fold>
+      {strava?.link && (
+        <Fold title="Strava">
+          <StravaDetails />
+        </Fold>
+      )}
     </>
   );
 }

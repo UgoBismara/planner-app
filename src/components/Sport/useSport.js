@@ -16,6 +16,7 @@ import {
   withWeekEventDone,
   withoutMoves,
 } from '../../data/sportPlan';
+import { stravaSessionIds } from '../../data/stravaMatch';
 
 // Les séances d'une semaine (lundi = monday), programme et ultimate du calendrier, avec
 // leur coche. Les coches de l'ultimate sont celles de la Semaine : cocher ici, c'est cocher
@@ -32,6 +33,7 @@ export function useSportWeek(monday) {
   const [, setWeekLog] = useLocalStorage(WEEK_LOG_KEY, {});
 
   const calendar = { weekData, recurring, exceptions, overrides, recurringDone };
+  const fromStrava = stravaSessionIds(store);
   const days = planWeek(monday, store).map(({ key, plan, sessions: planned }) => {
     const date = parseDateKey(key);
     const ultimate = ultimateOn(date, weekPlannerDayKey(date), calendar).map((u) => ({
@@ -43,7 +45,10 @@ export function useSportWeek(monday) {
     // Un jour de repos du programme où le calendrier a de l'ultimate : on ne garde que l'ultimate
     const sessions = planned
       .filter((s) => !(ultimate.length > 0 && s.kind === 'rest'))
-      .map((s) => ({ ...s, done: s.checkable && isPlanDone(store, s.id) }));
+      .map((s) => {
+        const done = s.checkable && isPlanDone(store, s.id);
+        return { ...s, done, strava: done && fromStrava.has(s.id) };
+      });
     // L'ultimate en dernier : c'est le soir
     return { key, date, plan, items: [...sessions, ...ultimate] };
   });

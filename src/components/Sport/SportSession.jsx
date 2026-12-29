@@ -41,6 +41,7 @@ export function SessionRow({ item, onToggle, weekKeys, onMove, arrange = false }
             {item.title}
             {item.bonus && <em className="sp-bonus">bonus</em>}
             {item.movedFrom && <em className="sp-bonus sp-moved">prévue {weekday(item.movedFrom)}</em>}
+            {item.strava && <em className="sp-bonus sp-strava">Strava</em>}
           </span>
           {detail && <span className="sp-item-detail">{detail}</span>}
         </button>

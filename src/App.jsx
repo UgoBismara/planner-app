@@ -8,6 +8,7 @@ import VintedWorkshop from './components/Vinted/VintedWorkshop';
 import QuestsBoard from './components/Quests/QuestsBoard';
 import JournalBoard from './components/Journal/JournalBoard';
 import TodayBoard from './components/Today/TodayBoard';
+import StravaSync from './components/Sport/StravaSync';
 import { TabIcon } from './components/Icons';
 import './App.css';
 
@@ -93,6 +94,7 @@ export default function App() {
 
   return (
     <div className="app">
+      <StravaSync />
       <header className="app-header">
         <h1 className="app-title">Mon Planner</h1>
         <nav className="tab-nav" aria-label="Sections">
