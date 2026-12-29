@@ -18,6 +18,7 @@ import {
   RULES,
   SWIM_DRILLS,
   TERMS,
+  TRIP,
   WARMUP,
   WEEK_COUNT,
   WEEK_FRAME,
@@ -106,7 +107,7 @@ function PlanView({ week, current, todayKey, onWeek }) {
 
   return (
     <>
-      {ended && <p className="sp-note">Le programme du printemps est fini : le bloc d’été arrive avec la date du 50 km.</p>}
+      {ended && <p className="sp-note">Le programme est fini : le bloc du tri M et celui du 50 km restent à écrire.</p>}
       <div className="sp-weeknav">
         <button type="button" className="sp-nav-btn" onClick={() => onWeek(week - 1)} disabled={week === 0} aria-label="Semaine précédente">
           <ChevronLeft size={18} />
@@ -213,7 +214,17 @@ function PlanView({ week, current, todayKey, onWeek }) {
           ))}
         </ul>
       </Fold>
-      <Fold title="Après juin : le triathlon M, puis le 50 km">
+      <Fold title="Le vélo trip">
+        <div className="sp-after">
+          <small>{TRIP.when}</small>
+        </div>
+        <ul className="sp-rules">
+          {TRIP.tips.map((t) => (
+            <li key={t}>{t}</li>
+          ))}
+        </ul>
+      </Fold>
+      <Fold title="Après le voyage : le triathlon M, puis le 50 km">
         {AFTER_JUNE.map((b) => (
           <div key={b.name} className="sp-after">
             <strong>{b.name}</strong>
@@ -354,7 +365,7 @@ function PacesView({ todayKey }) {
           </li>
         ))}
       </ul>
-      <p className="sp-hint">Le tri M et le 50 km : dans Programme, « Après juin ».</p>
+      <p className="sp-hint">Le vélo trip, le tri M et le 50 km : dans Programme, en bas.</p>
     </>
   );
 }

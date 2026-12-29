@@ -38,7 +38,17 @@ const list = process.argv.includes('--list');
 
 // ── Les jours de la saison ──
 if (parseDateKey(SPORT_START).getDay() !== 1) fail(SPORT_START, 'le programme ne commence pas un lundi');
-if (WEEK_COUNT !== 25) fail('programme', `${WEEK_COUNT} semaines au lieu de 25`);
+if (WEEK_COUNT !== 27) fail('programme', `${WEEK_COUNT} semaines au lieu de 27`);
+// Le vélo trip : environ 2 500 km du 14 juin au 4 juillet
+let tripKm = 0;
+for (let key = '2027-06-14'; key <= '2027-07-04'; key = shiftDateKey(key, 1)) {
+  for (const s of planDay(key)?.sessions ?? []) {
+    const km = /^Vélo trip/.test(s.title) ? Number(/^(\d+) km/.exec(s.detail)?.[1]) : 0;
+    if (/^Vélo trip/.test(s.title) && !(km > 0)) fail(key, 'étape sans distance');
+    tripKm += km || 0;
+  }
+}
+if (tripKm !== 2500) fail('vélo trip', `${tripKm} km au lieu de 2 500`);
 const covered = new Set();
 PHASES.forEach((p, i) => {
   if (i > 0 && p.from !== PHASES[i - 1].to + 1) fail(p.id, 'phase pas collée à la précédente');

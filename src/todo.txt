@@ -66,7 +66,8 @@ Wikichasse (en pause : retirée des menus le 12 déc., Ugo arrête de jouer ; co
 
 Sport (saison 2027, onglet construit le 29 déc.) : tout le programme route, trail, triathlon jour par jour, à cocher (onglet et carte « Sport du jour » dans Aujourd’hui), les exercices expliqués et dessinés, les allures. L’ultimate vient du calendrier de la Semaine. Remplace les onglets Natation et Renfo (retirés des menus, code gardé) et les récurrentes 🏊 🚴 🏃 (arrêtées au 27 déc.)
 - [x] Programme recentré sur l’ultimate le 29 déc. (priorités d’Ugo : ultimate, triathlon, tenir le trail, vélo trip, 10 km) : vitesse et appuis le mercredi, renfo ultimate le vendredi (Copenhagen, sauts avec réception, mollets), gainage et épaules le mardi, mardi jour calme depuis l’open du jeudi
-- Vélo trip (~2 500 km en 3 semaines, après le N1) : à planifier (dates, parcours, étapes) ; contraintes du calendrier : mariage de Thomas 19-20 juin, Vichy 3-10 juillet, « Oasis ? » 20 juillet, tri M 29 août
+- [x] Vélo trip dans le programme (S25 à S27) : 14 juin – 4 juillet, en autonomie, 19 étapes (90 → 150 km, 2 500 km), repos les dim. 20 et 27 juin ; répétition chargée avec une nuit dehors le week-end du 1er mai
+- Vélo trip : choisir le parcours, puis caler les étapes dessus (dénivelé, campings) ; à voir avec Ugo : le mariage de Thomas (19-20 juin) et Vichy (à partir du 3 juillet) tombent pendant le voyage
 - Bloc d’été : tri M (29 août, date provisoire) après le vélo trip, et trail de 50 km, à écrire quand les dates seront choisies
 - Vidéos pour les mollets, le Copenhagen, les sauts avec réception et le Y au sol (les 5 autres exercices ont la leur)
 - [x] Déplacer une séance à un autre jour de sa semaine (rangée L M M J V S D, mode « Répartir la semaine », « Comme prévu »), le 29 déc.

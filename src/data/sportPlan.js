@@ -42,8 +42,9 @@ export const PHASES = [
   { id: 'reprise', name: 'Fondations', from: 1, to: 5, goal: 'Installer la force qui protège et qui rend explosif (Nordic, Copenhagen, sauts) et retrouver le volume de course facile. Le mixte reprend le 4 janvier, l’open du jeudi le 14.' },
   { id: 'route', name: 'Vitesse et appuis', from: 6, to: 10, goal: 'Démarrages, sprints répétés, changements d’appui et 200 m : la vitesse de l’ultimate. Le 15 km et le 10 km se courent avec la forme du moment, sans affûtage.' },
   { id: 'trail', name: 'Trail', from: 11, to: 15, goal: 'Tenir le Trail Beaujolais (30 à 35 km) sans entamer l’ultimate : sorties longues jusqu’à 2 h 45 avec dénivelé, la vitesse reste chaque mercredi, et le tournoi mixte aller les 3 et 4 avril.' },
-  { id: 'tri', name: 'Tournois et triathlon S', from: 16, to: 23, goal: 'Les tournois mixte retour et open aller, et le tri S de Laffrey le 5 juin : le vélo et la natation remontent, enchaînements et eau libre, la vitesse est entretenue. Le 8 mai, la sortie test du vélo trip.' },
-  { id: 'fin', name: 'N1 open', from: 24, to: 25, goal: 'Arriver frais au N1 open des 12 et 13 juin, l’objectif de la saison, puis souffler et préparer le vélo trip.' },
+  { id: 'tri', name: 'Tournois et triathlon S', from: 16, to: 23, goal: 'Les tournois mixte retour et open aller, et le tri S de Laffrey le 5 juin : le vélo et la natation remontent, enchaînements et eau libre, la vitesse est entretenue. Le week-end du 1er mai, la répétition du vélo trip.' },
+  { id: 'fin', name: 'N1 open', from: 24, to: 24, goal: 'Arriver frais au N1 open des 12 et 13 juin, l’objectif de la saison. Le vélo et les sacoches sont prêts avant le tournoi : le voyage part le lundi.' },
+  { id: 'trip', name: 'Vélo trip', from: 25, to: 27, goal: 'Environ 2 500 km en autonomie, du 14 juin au 4 juillet : 19 étapes autour de 130 km et 2 jours de repos. Le parcours reste à choisir.' },
 ];
 
 // La semaine type, et la version des semaines sans énergie
@@ -64,16 +65,24 @@ export const RULES = [
 ];
 
 // Après le programme du printemps
+// Le vélo trip (du 14 juin au 4 juillet, en autonomie avec sacoches) : les repères du voyage
+export const TRIP = {
+  when: 'Du lundi 14 juin au dimanche 4 juillet, en autonomie avec sacoches',
+  tips: [
+    'Environ 2 500 km en 21 jours : 19 jours roulés, autour de 130 km, et 2 jours de repos, les dimanches 20 et 27 juin. Les distances des étapes sont des repères : une journée de montagne se raccourcit.',
+    'Les trois premières étapes en dessous de 110 km : tu sors du N1, les jambes s’y font.',
+    'En Z2 toute la journée : tu peux parler. Le cœur qui monte dans chaque côte se paie le lendemain.',
+    'Manger toutes les 45 min en roulant, et un vrai repas midi et soir : une étape chargée de 130 km demande facilement 4 000 à 5 000 kcal sur la journée.',
+    'Le matériel se teste le week-end du 1er mai : tente ou bivouac, sac de couchage, réchaud, chambres à air et rustines, multi-outil, chaîne graissée, lampe, crème contre les frottements.',
+  ],
+};
+
+// Après le voyage
 export const AFTER_JUNE = [
-  {
-    name: 'Vélo trip',
-    when: 'Après le N1, environ 3 semaines, dates à fixer',
-    text: 'Environ 2 500 km, soit 120 km par jour en moyenne, un peu plus avec des jours de repos. La préparation est dans le printemps : des samedis de vélo qui s’allongent, et la sortie test de 100 km du 8 mai avec les sacoches. Les étapes se planifient dès que les dates et le parcours sont fixés.',
-  },
   {
     name: 'Triathlon M',
     when: 'Dimanche 29 août, date provisoire',
-    text: '1,5 km, 40 km, 10 km. Le vélo trip laisse une très bonne base de vélo. Entre le retour et le 29 août : remettre la course à pied (deux à trois sorties par semaine), la natation et l’eau libre, et des enchaînements. La phase 5 de la natation, vers le M, reste à écrire.',
+    text: '1,5 km, 40 km, 10 km. Le vélo trip laisse une très bonne base de vélo. Après le retour et Vichy, environ 7 semaines : remettre la course à pied (deux à trois sorties par semaine), la natation et l’eau libre, et des enchaînements. La phase 5 de la natation, vers le M, reste à écrire.',
   },
   {
     name: 'Trail de 50 km',
@@ -206,12 +215,12 @@ const WEEKS = [
     n: 'Le triathlon prend le relais : la natation du vendredi n’est plus un bonus. Inscription au tri de Laffrey, si ce n’est pas déjà fait (triathlon-laffrey.fr).',
   },
   {
-    d: [[], [SWIM, CORE], [wed('30/30', '2 séries de 10 × 30/30 à 3′35-3′40 (3 min de trot entre les séries)', '55 min')], [], [RENFO, SWIM], ['Enchaînement|vélo 1 h 45 en Z2, puis 20 min de course à 4′10-4′15 dès la 5e minute'], [long('1 h 10 EF')]],
-    n: 'Après le vélo, les 5 premières minutes de course paraissent lourdes : ça passe.',
+    d: [[], [SWIM, CORE], [wed('30/30', '2 séries de 10 × 30/30 à 3′35-3′40 (3 min de trot entre les séries)', '55 min')], [], [RENFO, SWIM], ['Vélo|répétition du vélo trip, jour 1 : 100 km en Z2 avec tout le matériel, et la nuit dehors (bivouac ou camping)'], ['Vélo|répétition du vélo trip, jour 2 : 70 à 80 km chargé, tranquille']],
+    n: 'Ce week-end, la répétition du vélo trip : deux jours chargé, avec une nuit dehors. Tente, réchaud, sacoches, réparations : tout ce qui manque se voit là. Pas de sortie longue en course cette semaine.',
   },
   {
-    d: [[], [SWIM, CORE], [wed('200 m', '10 × 200 m en 42 s environ (1 min de trot entre)', '50 min')], [], [RENFO, SWIM], ['Vélo|sortie test du vélo trip : 100 km en Z2, avec les sacoches si possible ; manger toutes les 45 min'], ['Eau libre + footing|1re sortie en lac si un lac surveillé ouvre (15 à 20 min), puis 45 min EF']],
-    n: 'Samedi : la sortie test du vélo trip, pour juger la selle, la position et les sacoches sur une longue journée. Eau libre : jamais seul, combinaison, bonnet voyant.',
+    d: [[], [SWIM, CORE], [wed('200 m', '10 × 200 m en 42 s environ (1 min de trot entre)', '50 min')], [], [RENFO, SWIM], ['Enchaînement|vélo 1 h 45 en Z2, puis 20 min de course à 4′10-4′15 dès la 5e minute'], ['Eau libre + footing|1re sortie en lac si un lac surveillé ouvre (15 à 20 min), puis 45 min EF']],
+    n: 'Après le vélo, les 5 premières minutes de course paraissent lourdes : ça passe. Eau libre : jamais seul, combinaison, bonnet voyant.',
   },
   {
     d: [[], [SWIM, RENFO_SHORT], [ACTIVATION], ['~en mode léger : tournoi samedi'], [rest('veille de tournoi')], [], []],
@@ -235,20 +244,29 @@ const WEEKS = [
       ['~en mode léger, ou repos : tri samedi'],
       [rest('sac prêt')],
       ['Course : Triathlon S de Laffrey|750 m de nage, 20,5 km de vélo, 5,4 km de course'],
-      ['Balade|rien d’autre'],
+      ['Vélo|45 min très facile avec le vélo chargé, pour régler selle et sacoches'],
     ],
-    n: 'Le tri compte, et le N1 arrive dans une semaine : on le court à fond, puis on récupère.',
+    n: 'Le tri compte, et le N1 arrive dans une semaine : on le court à fond, puis on récupère. Dimanche, juste un tour avec le vélo du voyage.',
     k: 'r',
   },
   // ── N1 open ──
   {
     d: [['~en mode léger : 2 jours après le tri'], [SWIM, CORE], [ACTIVATION], ['~en mode léger : N1 samedi'], [rest('veille du N1')], [], []],
-    n: 'Le N1 open, l’objectif de la saison : rien de dur cette semaine, du sommeil, et l’échauffement complet avant chaque match.',
+    n: 'Le N1 open, l’objectif de la saison : rien de dur cette semaine, du sommeil, et l’échauffement complet avant chaque match. Le vélo trip part lundi : sacoches faites avant le tournoi, pour n’avoir rien à préparer dimanche soir.',
     k: 't',
   },
+  // ── Vélo trip ──
   {
-    d: [[], ['Libre|natation, vélo ou footing, si l’envie est là'], ['Vélo|1 h 30 tranquille avec le vélo chargé, pour régler selle et sacoches'], [FREE], [FREE], [FREE], [FREE]],
-    n: 'Semaine sans plan : récupérer de la saison, et préparer le vélo trip.',
+    d: [['Vélo trip, étape 1|90 km en Z2, tranquille : lendemain du N1'], ['Vélo trip, étape 2|100 km en Z2'], ['Vélo trip, étape 3|110 km en Z2'], ['Vélo trip, étape 4|120 km en Z2'], ['Vélo trip, étape 5|130 km en Z2'], ['Vélo trip, étape 6|130 km en Z2'], ['Repos|jour de repos du voyage : manger, dormir, laver, régler le vélo']],
+    n: 'Le vélo trip part le lendemain du N1 : trois premières étapes courtes, le temps que les jambes s’y fassent. Les distances se calent sur le parcours.',
+  },
+  {
+    d: [['Vélo trip, étape 7|140 km en Z2'], ['Vélo trip, étape 8|140 km en Z2'], ['Vélo trip, étape 9|150 km en Z2'], ['Vélo trip, étape 10|140 km en Z2'], ['Vélo trip, étape 11|150 km en Z2'], ['Vélo trip, étape 12|140 km en Z2'], ['Repos|jour de repos du voyage : manger, dormir, laver, régler le vélo']],
+    n: 'Le rythme du voyage : 140 à 150 km par jour. Une journée qui monte se raccourcit.',
+  },
+  {
+    d: [['Vélo trip, étape 13|150 km en Z2'], ['Vélo trip, étape 14|140 km en Z2'], ['Vélo trip, étape 15|150 km en Z2'], ['Vélo trip, étape 16|140 km en Z2'], ['Vélo trip, étape 17|150 km en Z2'], ['Vélo trip, étape 18|130 km en Z2'], ['Vélo trip, étape 19|100 km en Z2 : l’arrivée']],
+    n: 'Dernière semaine du voyage : environ 2 500 km à l’arrivée, dimanche 4 juillet.',
   },
 ];
 
