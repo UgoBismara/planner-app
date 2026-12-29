@@ -3,6 +3,7 @@
 // npm run check:strava
 import { planWeek, withPlanDone } from '../src/data/sportPlan.js';
 import { withStravaActivities } from '../src/data/stravaMatch.js';
+import { readStravaReturn } from '../src/data/stravaReturn.js';
 import handler, { checkState, makeState, openLink, sealLink, slim } from '../api/strava.js';
 
 let failures = 0;
@@ -146,8 +147,14 @@ process.env.STRAVA_CLIENT_SECRET = SECRET;
   const { res } = await call({ method: 'GET', query: { action: 'login' } });
   const loc = new URL(res.headers.Location ?? 'http://x');
   eq('connexion : redirection', [res.statusCode, loc.origin + loc.pathname], [302, 'https://www.strava.com/oauth/authorize']);
-  eq('connexion : paramètres', [loc.searchParams.get('client_id'), loc.searchParams.get('redirect_uri'), loc.searchParams.get('scope')], ['123', 'https://planner-app-eta-six.vercel.app/?tab=sport&strava=1', 'read,activity:read_all']);
-  if (!checkState(loc.searchParams.get('state'), SECRET)) fail('connexion', 'state invalide');
+  eq('connexion : paramètres', [loc.searchParams.get('client_id'), loc.searchParams.get('redirect_uri'), loc.searchParams.get('scope')], ['123', 'https://planner-app-eta-six.vercel.app/', 'read,activity:read_all']);
+  const st = loc.searchParams.get('state');
+  if (!checkState(st, SECRET)) fail('connexion', 'state invalide');
+  // Le retour de Strava, avec ou sans nos paramètres
+  eq('retour reconnu', readStravaReturn(`?state=${st}&code=c0de&scope=read,activity:read_all`), { code: 'c0de', state: st, scope: 'read,activity:read_all', error: null });
+  eq('retour refusé reconnu', readStravaReturn(`?state=${st}&error=access_denied`)?.error, 'access_denied');
+  eq('retour du serveur', readStravaReturn('?tab=sport&strava=1&error=setup')?.error, 'setup');
+  eq('autre adresse', [readStravaReturn('?tab=sport'), readStravaReturn('?code=x&state=autre'), readStravaReturn(`?state=${st}`)], [null, null, null]);
 }
 {
   const { res, calls } = await call(post({ action: 'exchange', code: 'c0de', state: makeState(SECRET) }), {

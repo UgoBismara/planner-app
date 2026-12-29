@@ -9,6 +9,7 @@ import QuestsBoard from './components/Quests/QuestsBoard';
 import JournalBoard from './components/Journal/JournalBoard';
 import TodayBoard from './components/Today/TodayBoard';
 import StravaSync from './components/Sport/StravaSync';
+import { readStravaReturn } from './data/stravaReturn';
 import { TabIcon } from './components/Icons';
 import './App.css';
 
@@ -54,7 +55,10 @@ const tabFromUrl = (url) => {
 };
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState(() => tabFromUrl(window.location.href) ?? 'today');
+  // Retour de Strava (code dans l'adresse) : l'onglet Sport, où le branchement s'affiche
+  const [activeTab, setActiveTab] = useState(
+    () => tabFromUrl(window.location.href) ?? (readStravaReturn(window.location.search) ? 'sport' : 'today'),
+  );
   const [weekOffset, setWeekOffset] = useState(0);
   const [moreOpen, setMoreOpen] = useState(false);
 

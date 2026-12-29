@@ -2,7 +2,9 @@
 // se cochent toutes seules après chaque activité.
 //
 // GET  /api/strava?action=login              → la page d'autorisation de Strava, qui revient
-//                                               sur /?tab=sport&strava=1&code=…&state=…
+//                                               sur /?state=…&code=…&scope=… (la racine, sans
+//                                               paramètre à nous : passé par l'appli Strava de
+//                                               l'iPhone, le retour perd les siens)
 // POST { action: 'exchange', code, state }    → { link } : le code du retour contre le lien
 //                                               chiffré
 // POST { action: 'activities', link, after }  → { activities, link? } : les activités depuis
@@ -131,7 +133,7 @@ export default async function handler(req, res) {
     const params = new URLSearchParams({
       client_id: cfg.id,
       response_type: 'code',
-      redirect_uri: `${originOf(req)}/?tab=sport&strava=1`,
+      redirect_uri: `${originOf(req)}/`,
       approval_prompt: 'auto',
       scope: SCOPE,
       state: makeState(cfg.secret),

@@ -81,9 +81,3 @@ export async function callStrava(body) {
   return data;
 }
 
-// Le retour de la page d'autorisation : /?tab=sport&strava=1&code=…&state=…&scope=…
-export const readStravaReturn = (search) => {
-  const p = new URLSearchParams(search);
-  if (p.get('strava') !== '1') return null;
-  return { code: p.get('code'), state: p.get('state'), scope: p.get('scope') ?? '', error: p.get('error') };
-};

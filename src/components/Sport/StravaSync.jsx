@@ -3,6 +3,7 @@ import { flushPendingWrites, isSynced, useLocalStorage } from '../../hooks/useLo
 import { QUESTS_KEY, WEEK_LOG_KEY } from '../../data/quests';
 import { QUEST_OF_KIND, SPORT_KEY, SPORT_START, emptySport, withQuestCounts } from '../../data/sportPlan';
 import { withStravaActivities } from '../../data/stravaMatch';
+import { readStravaReturn } from '../../data/stravaReturn';
 import {
   AUTO_EVERY,
   STRAVA_KEY,
@@ -11,7 +12,6 @@ import {
   errorCode,
   isInstalledApp,
   readLastSync,
-  readStravaReturn,
   setStravaStatus,
   writeLastSync,
 } from './stravaClient';
@@ -70,6 +70,8 @@ export default function StravaSync() {
   useEffect(() => {
     if (!ret || returnHandled) return;
     returnHandled = true;
+    // Le code ne sert qu'une fois : hors de l'adresse, un rechargement ne le renvoie pas
+    window.history.replaceState(null, '', window.location.pathname);
     if (ret.error || !ret.code) {
       setStravaStatus({ error: ret.error === 'setup' ? 'setup' : 'refused' });
       return;
