@@ -446,6 +446,20 @@ export const withPlanDone = (store, id, done) => {
   return { ...(store ?? {}), done: next };
 };
 
+// Les jours où une séance cochée du programme est affichée (déplacements compris), du plus
+// récent au plus ancien : ceux que « Jours précédents » d'Aujourd'hui garde même sans tâche.
+// L'ultimate n'y est pas : sa coche vit dans la Semaine.
+export function sportDoneDays(store) {
+  const ids = Object.keys(store?.done ?? {}).filter((id) => isPlanDone(store, id));
+  const weeks = new Set(ids.map((id) => weekIndexOf(id.slice(0, 10))).filter((i) => i >= 0 && i < WEEK_COUNT));
+  return [...weeks]
+    .flatMap((i) => planWeek(weekStart(i), store))
+    .filter((d) => d.sessions.some((s) => s.checkable && isPlanDone(store, s.id)))
+    .map((d) => d.key)
+    .sort()
+    .reverse();
+}
+
 export const withRecurringDone = (list, key, done) => {
   const prev = Array.isArray(list) ? list : [];
   if (done) return prev.includes(key) ? prev : [...prev, key];

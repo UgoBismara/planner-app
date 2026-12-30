@@ -20,6 +20,7 @@ import {
   planDay,
   planWeek,
   sessionExercises,
+  sportDoneDays,
   ultimateOn,
   weekIndexOf,
   withPlanDone,
@@ -208,11 +209,22 @@ if (Object.keys(moved.moves).length) fail('déplacement', '« Comme prévu » n�
 wk = planWeek(w2, undefined);
 if (total(wk) === 0 || wk[3].sessions[0]?.kind !== 'rest') fail('déplacement', 'semaine sans déplacements fausse');
 
+// Jours cochés, pour « Jours précédents » d'Aujourd'hui : le jour affiché, du plus récent au plus ancien
+const doneStore = withMove(
+  { done: { '2026-12-29:run': true, '2027-01-06:run': true, '1999-01-01:run': true, '2027-01-02:inconnu': true, '2026-12-30:run': false } },
+  '2027-01-06:run',
+  '2027-01-06',
+  '2027-01-07',
+);
+const doneDays = sportDoneDays(doneStore).join(',');
+if (doneDays !== '2027-01-07,2026-12-29') fail('jours cochés', `attendu 2027-01-07,2026-12-29, obtenu ${doneDays}`);
+if (sportDoneDays(undefined).length || sportDoneDays({ done: {} }).length) fail('jours cochés', 'rien de coché doit donner une liste vide');
+
 if (errors.length) {
   console.error(`✗ ${errors.length} problème(s) :\n${errors.map((e) => `  - ${e}`).join('\n')}`);
   process.exit(1);
 }
 console.log(
   `✓ Sport : ${WEEK_COUNT} semaines (${SPORT_START} → ${SPORT_END}), ${checkable} séances à cocher ` +
-    `(${Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ')}), ${Object.keys(EXERCISES).length} exercices dessinés, ultimate, coches et déplacements vérifiés`,
+    `(${Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ')}), ${Object.keys(EXERCISES).length} exercices dessinés, ultimate, coches, déplacements et jours cochés vérifiés`,
 );

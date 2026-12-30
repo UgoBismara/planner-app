@@ -2424,6 +2424,15 @@
   border-color: var(--success);
 }
 
+/* Séance de sport d'un jour passé : le même rond, sans geste (elle se décoche dans Sport) */
+.td-past-mark.td-past-sport {
+  cursor: default;
+}
+
+.td-past-mark.td-past-sport::after {
+  content: none;
+}
+
 .td-past-item {
   display: flex;
   flex-direction: column;

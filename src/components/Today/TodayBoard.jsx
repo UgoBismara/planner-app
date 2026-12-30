@@ -105,6 +105,7 @@ import { IDEAS_KEY, makeIdea } from '../../data/ideas';
 import { plannerWeekKey, dayActivities } from '../../data/eventReminders';
 import SportToday from '../Sport/SportToday';
 import { useSportDoneOn } from '../Sport/useSport';
+import { SPORT_KEY, emptySport, sportDoneDays } from '../../data/sportPlan';
 import { pushSupport, currentEndpoint, subscribePush, unsubscribePush, sendTestPush } from '../../data/pushClient';
 import { isRenfoRecurring } from '../../data/renfoPlan';
 import './TodayBoard.css';
@@ -1181,7 +1182,15 @@ function BossPicker({ candidates, onPick, label }) {
 // Replié par défaut : un jour à la fois, du plus récent au plus ancien. Le rond coche
 // ou décoche la tâche ; toucher une tâche faite permet de la ranger à un autre jour.
 function PastDays({ tasks, reviews, todayKey, onMoveDone, onToggle }) {
-  const days = useMemo(() => pastDays(tasks, reviews, todayKey), [tasks, reviews, todayKey]);
+  const [sport] = useLocalStorage(SPORT_KEY, emptySport());
+  // Un jour où seul le sport a été coché compte aussi
+  const days = useMemo(
+    () =>
+      [...new Set([...pastDays(tasks, reviews, todayKey), ...sportDoneDays(sport).filter((d) => d < todayKey)])]
+        .sort()
+        .reverse(),
+    [tasks, reviews, todayKey, sport],
+  );
   // On retient le jour, pas sa position : déplacer une tâche peut ajouter ou vider un jour
   const [dayKey, setDayKey] = useState(null);
   const [openId, setOpenId] = useState(null);
@@ -1261,13 +1270,30 @@ function PastDays({ tasks, reviews, todayKey, onMoveDone, onToggle }) {
           ))}
         </>
       ) : (
-        <p className="td-muted">
-          Seul le bilan reste : {day.review.done}/{day.review.total} tâches faites.
-        </p>
+        day.review && (
+          <p className="td-muted">
+            Seul le bilan reste : {day.review.done}/{day.review.total} tâches faites.
+          </p>
+        )
       )}
+      <PastSport dayKey={day.key} />
       {note && <p className="td-past-note">« {note} »</p>}
     </Fold>
   );
+}
+
+// Le sport coché ce jour-là (onglet Sport, Strava compris), après les tâches, hors compte.
+// Il se décoche dans l'onglet Sport.
+function PastSport({ dayKey }) {
+  const sessions = useSportDoneOn(dayKey);
+  return sessions.map((s) => (
+    <div key={s.id} className="td-mini-row td-past-row done">
+      <span className="td-past-mark td-past-sport" aria-hidden="true">
+        <Dumbbell size={10} strokeWidth={2.5} />
+      </span>
+      <span className="td-mini-text">{s.title}</span>
+    </div>
+  ));
 }
 
 // ── Changer le jour d'une tâche faite ────────────────────────────
