@@ -104,6 +104,7 @@ import {
 import { IDEAS_KEY, makeIdea } from '../../data/ideas';
 import { plannerWeekKey, dayActivities } from '../../data/eventReminders';
 import SportToday from '../Sport/SportToday';
+import { useSportDoneOn } from '../Sport/useSport';
 import { pushSupport, currentEndpoint, subscribePush, unsubscribePush, sendTestPush } from '../../data/pushClient';
 import { isRenfoRecurring } from '../../data/renfoPlan';
 import './TodayBoard.css';
@@ -2300,6 +2301,7 @@ function ReviewPanel({
   onApply,
 }) {
   const done = dayTasks.filter((t) => t.done);
+  const sportDone = useSportDoneOn(todayKey);
   // Les récurrentes non faites ne se décident pas ici : elles passent d'elles-mêmes
   // dans « Restées d'avant »
   const left = dayTasks.filter((t) => !t.done && !t.isGoal && !t.recurringId);
@@ -2371,11 +2373,18 @@ function ReviewPanel({
           </span>
         </div>
 
-        {done.length > 0 && (
+        {/* Le sport coché du jour (onglet Sport, Strava compris) suit les tâches faites ; il ne
+            compte pas dans le score, qui reste celui de la liste */}
+        {done.length + sportDone.length > 0 && (
           <ul className="td-review-done-list">
             {done.map((t) => (
               <li key={t.id}>
                 <Check size={13} /> {t.text}
+              </li>
+            ))}
+            {sportDone.map((s) => (
+              <li key={s.id}>
+                <Dumbbell size={13} /> {s.title}
               </li>
             ))}
           </ul>

@@ -9,6 +9,8 @@ import {
   isPlanDone,
   planWeek,
   ultimateOn,
+  weekIndexOf,
+  weekStart,
   withMove,
   withPlanDone,
   withQuestCounts,
@@ -75,4 +77,10 @@ export function useSportWeek(monday) {
   const resetMoves = (ids) => setStore((prev) => withoutMoves(prev, ids));
 
   return { days, weekKeys, toggle, move, resetMoves };
+}
+
+// Les séances cochées d'un jour (programme et ultimate), pour le bilan du soir
+export function useSportDoneOn(dayKey) {
+  const { days } = useSportWeek(weekStart(weekIndexOf(dayKey)));
+  return (days.find((d) => d.key === dayKey)?.items ?? []).filter((it) => it.checkable && it.done);
 }
