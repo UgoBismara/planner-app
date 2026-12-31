@@ -3,6 +3,7 @@ import { Check, ChevronDown, Play } from 'lucide-react';
 import { WARMUP, sessionExercises, swimLines, termsOf, videoUrl } from '../../data/sportPlan';
 import { parseDateKey, shiftDateKey } from '../../data/quests';
 import { dateKey } from '../../data/today';
+import { windowsText } from '../../data/sportWeather';
 import Figure from '../Renfo/Figure';
 import { FIGURES } from './sportFigures';
 
@@ -16,8 +17,9 @@ const dayWord = (key) => {
 
 // Une séance : la coche, le titre et le détail ; un tap ouvre l'explication. Avec onMove
 // et weekKeys (les 7 jours de sa semaine), une séance du programme change de jour ;
-// arrange : la rangée des jours est affichée sans ouvrir la séance. hint : un jour plus beau
-// pour une séance dehors annoncée sous la pluie (weatherMoves), à prendre d'un geste.
+// arrange : la rangée des jours est affichée sans ouvrir la séance. hint (weatherHints) : pour
+// une séance dehors sous la pluie, ses créneaux au sec du jour, ou un autre jour à prendre
+// d'un geste.
 export function SessionRow({ item, onToggle, weekKeys, onMove, arrange = false, hint = null }) {
   const [open, setOpen] = useState(false);
   const detail = item.kind === 'ult' ? [item.hours, item.advice].filter(Boolean).join(' · ') : item.detail;
@@ -56,13 +58,21 @@ export function SessionRow({ item, onToggle, weekKeys, onMove, arrange = false, 
       </div>
       {hint && movable && !item.done && (
         <p className="sp-wx-hint">
-          <span>
-            {cap(dayWord(hint.from))} : {hint.reason}. {cap(dayWord(hint.to))} s’annonce{' '}
-            {hint.better === 'good' ? 'beau' : 'meilleur'}.
-          </span>
-          <button type="button" onClick={() => onMove(item, hint.to)}>
-            Passer à {dayWord(hint.to)}
-          </button>
+          {hint.kind === 'move' ? (
+            <>
+              <span>
+                {cap(dayWord(hint.from))} : {hint.reason}, sans créneau au sec assez long. {cap(dayWord(hint.to))},{' '}
+                {windowsText(hint.windows)}.
+              </span>
+              <button type="button" onClick={() => onMove(item, hint.to)}>
+                Passer à {dayWord(hint.to)}
+              </button>
+            </>
+          ) : (
+            <span>
+              {cap(hint.reason)}. {cap(windowsText(hint.windows))}.
+            </span>
+          )}
         </p>
       )}
       {arrange && picker}

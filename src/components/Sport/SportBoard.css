@@ -990,3 +990,118 @@ a.sp-tool {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+/* La puce du jour est aussi le bouton du détail heure par heure */
+button.sp-wx {
+  min-height: 28px;
+  padding: 0 0.45rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+button.sp-wx.open {
+  border-color: var(--border-strong);
+  background: var(--bg-elevated);
+}
+
+button.sp-wx:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.sp-wx.wx-moon svg,
+.sp-wx-hour.wx-moon svg,
+.sp-wx-hour.wx-partly-night svg {
+  color: #c7c7cc;
+}
+
+.sp-wx-detail {
+  min-width: 0;
+  margin: 0.1rem 0 0.4rem;
+}
+
+/* La rangée des heures défile dans la carte, sans élargir la page */
+.sp-day {
+  min-width: 0;
+}
+
+.sp-wx-detail + .sp-item,
+.sp-wx-detail + .sp-rest + .sp-item {
+  border-top: 0;
+}
+
+.sp-wx-hours {
+  display: flex;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0.1rem 0 0.35rem;
+  overflow-x: auto;
+  list-style: none;
+  scrollbar-width: thin;
+}
+
+.sp-wx-hour {
+  flex: 0 0 2.6rem;
+  display: grid;
+  justify-items: center;
+  gap: 0.15rem;
+  padding: 0.35rem 0 0.3rem;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  font-size: 0.74rem;
+  color: var(--text-primary);
+}
+
+.sp-wx-hour svg {
+  color: var(--text-tertiary);
+}
+
+.sp-wx-hour.wx-sun svg,
+.sp-wx-hour.wx-partly svg {
+  color: var(--gold);
+}
+
+.sp-wx-hour.wx-rain svg,
+.sp-wx-hour.wx-drizzle svg {
+  color: #64d2ff;
+}
+
+.sp-wx-hour.wx-storm svg {
+  color: #bf5af2;
+}
+
+.sp-wx-hour.wx-snow svg {
+  color: #e5e5ea;
+}
+
+.sp-wx-hour.wet {
+  box-shadow: inset 0 -2px 0 #64d2ff;
+}
+
+.sp-wx-hour.taken {
+  opacity: 0.4;
+}
+
+.sp-wx-h {
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.sp-wx-t {
+  font-weight: 600;
+}
+
+.sp-wx-hour small {
+  min-height: 0.9rem;
+  font-size: 0.68rem;
+  color: #64d2ff;
+}
+
+.sp-wx-legend {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--text-tertiary);
+}

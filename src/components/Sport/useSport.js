@@ -1,7 +1,9 @@
 import { useLocalStorage } from '../../hooks/useLocalStorage';
 import { QUESTS_KEY, WEEK_LOG_KEY, parseDateKey, shiftDateKey } from '../../data/quests';
 import { weekPlannerDayKey } from '../../data/today';
-import { plannerWeekKey } from '../../data/eventReminders';
+import { dayActivities, plannerWeekKey } from '../../data/eventReminders';
+import { eventTypeId } from '../../data/eventTypes';
+import { busyIntervals } from '../../data/sportWeather';
 import {
   QUEST_OF_KIND,
   SPORT_KEY,
@@ -51,8 +53,13 @@ export function useSportWeek(monday) {
         const done = s.checkable && isPlanDone(store, s.id);
         return { ...s, done, strava: done && fromStrava.has(s.id) };
       });
+    // Les heures prises (taff, événements de la Semaine), pour les créneaux de la météo
+    const busy = busyIntervals(
+      dayActivities(date, weekPlannerDayKey(date), calendar),
+      (a) => eventTypeId(a) === 'work',
+    );
     // L'ultimate en dernier : c'est le soir
-    return { key, date, plan, items: [...sessions, ...ultimate] };
+    return { key, date, plan, items: [...sessions, ...ultimate], busy };
   });
   const weekKeys = days.map((d) => d.key);
 

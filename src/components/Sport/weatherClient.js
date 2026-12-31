@@ -10,6 +10,8 @@ import { forecastUrl, geocodingUrl, placesFrom, roundCoord, summarizeForecast } 
 const PLACE_KEY = 'sport_weather_place';
 const CACHE_KEY = 'sport_weather_cache';
 const FRESH = 2 * 60 * 60 * 1000;
+// Version du cache : la 2 garde les créneaux heure par heure (31/12)
+const CACHE_VERSION = 2;
 const TIMEOUT = 10000;
 
 const read = (key) => {
@@ -29,7 +31,11 @@ const write = (key, value) => {
 };
 
 const validPlace = (p) => (p && Number.isFinite(p.lat) && Number.isFinite(p.lon) ? p : null);
-const cached = read(CACHE_KEY);
+const readCache = () => {
+  const c = read(CACHE_KEY);
+  return c?.v === CACHE_VERSION ? c : null;
+};
+const cached = readCache();
 let state = {
   place: validPlace(read(PLACE_KEY)),
   days: cached?.days ?? {},
@@ -106,7 +112,7 @@ export function refreshWeather({ force = false } = {}) {
         savePlace(place);
       }
     }
-    const cache = read(CACHE_KEY);
+    const cache = readCache();
     const fresh =
       cache &&
       cache.lat === place.lat &&
@@ -118,7 +124,7 @@ export function refreshWeather({ force = false } = {}) {
     try {
       const days = summarizeForecast(await getJson(forecastUrl(place)));
       const at = new Date().toISOString();
-      write(CACHE_KEY, { lat: place.lat, lon: place.lon, at, days });
+      write(CACHE_KEY, { v: CACHE_VERSION, lat: place.lat, lon: place.lon, at, days });
       set({ days, at, busy: false });
     } catch {
       set({ busy: false, error: 'failed' });

@@ -33,9 +33,9 @@ import { ExerciseCard, SessionRow } from './SportSession';
 import { useSportWeek } from './useSport';
 import { StravaDetails, StravaNotice, StravaTool } from './StravaPanel';
 import { useStravaConnection } from './stravaClient';
-import { WeatherChip, WeatherDetails, WeatherSetup, WeatherTool } from './WeatherPanel';
+import { WeatherChip, WeatherDetails, WeatherHours, WeatherSetup, WeatherTool } from './WeatherPanel';
 import { useSportWeather } from './weatherClient';
-import { weatherMoves } from '../../data/sportWeather';
+import { weatherHints } from '../../data/sportWeather';
 import './SportBoard.css';
 
 const VIEWS = [
@@ -112,7 +112,9 @@ function PlanView({ week, current, todayKey, onWeek }) {
   const [strava] = useStravaConnection();
   const weather = useSportWeather();
   const [weatherSetup, setWeatherSetup] = useState(false);
-  const hints = weatherMoves(days, weather.days, todayKey);
+  const now = new Date();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const hints = weatherHints(days, weather.days, { todayKey, nowMin });
 
   return (
     <>
@@ -174,28 +176,18 @@ function PlanView({ week, current, todayKey, onWeek }) {
 
       <ol className="sp-days">
         {days.map((d) => (
-          <li key={d.key} className={`sp-day${d.key === todayKey ? ' today' : ''}`}>
-            <h3 className="sp-day-name">
-              {weekdayName(d.key)} <span>{shortDate(d.key)}</span>
-              {d.key === todayKey && <em>aujourd’hui</em>}
-              {d.key >= todayKey && <WeatherChip w={weather.days[d.key]} />}
-            </h3>
-            {d.items.length === 0 ? (
-              <p className="sp-rest">Repos</p>
-            ) : (
-              d.items.map((item) => (
-                <SessionRow
-                  key={item.id}
-                  item={item}
-                  onToggle={() => toggle(item)}
-                  weekKeys={weekKeys}
-                  onMove={move}
-                  arrange={arrange}
-                  hint={hints[item.id]}
-                />
-              ))
-            )}
-          </li>
+          <SportDay
+            key={d.key}
+            day={d}
+            todayKey={todayKey}
+            nowMin={nowMin}
+            weather={d.key >= todayKey ? weather.days[d.key] : null}
+            hints={hints}
+            weekKeys={weekKeys}
+            onToggle={toggle}
+            onMove={move}
+            arrange={arrange}
+          />
         ))}
       </ol>
 
@@ -259,6 +251,37 @@ function PlanView({ week, current, todayKey, onWeek }) {
         </Fold>
       )}
     </>
+  );
+}
+
+// Un jour de la semaine : son nom, sa météo (un tap ouvre le détail heure par heure), ses séances
+function SportDay({ day: d, todayKey, nowMin, weather, hints, weekKeys, onToggle, onMove, arrange }) {
+  const [hours, setHours] = useState(false);
+  const today = d.key === todayKey;
+  return (
+    <li className={`sp-day${today ? ' today' : ''}`}>
+      <h3 className="sp-day-name">
+        {weekdayName(d.key)} <span>{shortDate(d.key)}</span>
+        {today && <em>aujourd’hui</em>}
+        <WeatherChip w={weather} open={hours} onToggle={() => setHours((o) => !o)} />
+      </h3>
+      {hours && <WeatherHours w={weather} busy={d.busy} nowMin={today ? nowMin : null} />}
+      {d.items.length === 0 ? (
+        <p className="sp-rest">Repos</p>
+      ) : (
+        d.items.map((item) => (
+          <SessionRow
+            key={item.id}
+            item={item}
+            onToggle={() => onToggle(item)}
+            weekKeys={weekKeys}
+            onMove={onMove}
+            arrange={arrange}
+            hint={hints[item.id]}
+          />
+        ))
+      )}
+    </li>
   );
 }
 
