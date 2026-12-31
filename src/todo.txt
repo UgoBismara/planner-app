@@ -72,6 +72,7 @@ Sport (saison 2027, onglet construit le 29 déc.) : tout le programme route, tra
 - [x] Strava branché le 29 déc. depuis le PC ; première lecture : natation du 28 et footing du 29 rattachés
 - [x] Carte « Sport du jour » dans la liste perso seulement (29 déc.)
 - [x] Bilan du soir et « Jours précédents » : les séances cochées suivent les tâches faites, hors score ; un jour avec seulement du sport apparaît aussi (30 déc.) — l’ultimate seul, sans tâche ni séance du programme, n’y fait pas apparaître le jour
+- [x] Météo des séances dehors (31 déc.) : prévision Open-Meteo sur 8 jours dans l’onglet Sport et la carte du jour ; orage, neige, 3 mm de pluie ou rafales à 60 km/h → « Passer à … », un jour plus beau et libre de la semaine. Lieu sur l’appareil (position ou ville), à régler sur l’iPhone et sur le PC
 - Vélo trip : choisir le parcours, puis caler les étapes dessus (dénivelé, campings) ; à voir avec Ugo : le mariage de Thomas (19-20 juin) et Vichy (à partir du 3 juillet) tombent pendant le voyage
 - Bloc d’été : tri M (29 août, date provisoire) après le vélo trip, et trail de 50 km, à écrire quand les dates seront choisies
 - Vidéos pour les mollets, le Copenhagen, les sauts avec réception et le Y au sol (les 5 autres exercices ont la leur)
