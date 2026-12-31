@@ -836,3 +836,157 @@ a.sp-tool {
 .sp-today-head + .sp-item {
   border-top: 0;
 }
+
+/* ── Météo (2026-12-31) ── */
+.sp-wx {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.sp-wx small {
+  margin-left: 0.2rem;
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--text-tertiary);
+}
+
+.sp-wx svg {
+  color: var(--text-tertiary);
+}
+
+.sp-wx.wx-sun svg,
+.sp-wx.wx-partly svg {
+  color: var(--gold);
+}
+
+.sp-wx.wx-rain svg,
+.sp-wx.wx-drizzle svg {
+  color: #64d2ff;
+}
+
+.sp-wx.wx-storm svg {
+  color: #bf5af2;
+}
+
+.sp-wx.wx-snow svg {
+  color: #e5e5ea;
+}
+
+.sp-day-name .sp-wx,
+.sp-today-head h3 .sp-wx {
+  margin-left: auto;
+  align-self: center;
+}
+
+.sp-day-name em + .sp-wx {
+  margin-left: 0.5rem;
+}
+
+.sp-today-head h3 .sp-wx {
+  margin-left: 0.4rem;
+}
+
+.sp-wx-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.5rem;
+  margin: 0 0 0.5rem 2.35rem;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.sp-wx-hint button {
+  min-height: 30px;
+  padding: 0 0.7rem;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sp-wx-setup {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  margin: 0 0 0.8rem;
+  padding: 0.6rem 0.75rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.sp-wx-setup .sp-hint {
+  margin: 0;
+}
+
+.sp-wx-search {
+  display: flex;
+  gap: 0.4rem;
+  width: 100%;
+}
+
+.sp-wx-search input {
+  flex: 1;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 16px;
+}
+
+.sp-wx-places {
+  display: grid;
+  gap: 0.3rem;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sp-wx-places button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sp-wx-places small {
+  font-size: 0.74rem;
+  color: var(--text-tertiary);
+}
+
+.sp-wx-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.sp-wx-hint button:focus-visible,
+.sp-wx-places button:focus-visible,
+.sp-wx-search input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

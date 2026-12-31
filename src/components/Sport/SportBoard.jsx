@@ -33,6 +33,9 @@ import { ExerciseCard, SessionRow } from './SportSession';
 import { useSportWeek } from './useSport';
 import { StravaDetails, StravaNotice, StravaTool } from './StravaPanel';
 import { useStravaConnection } from './stravaClient';
+import { WeatherChip, WeatherDetails, WeatherSetup, WeatherTool } from './WeatherPanel';
+import { useSportWeather } from './weatherClient';
+import { weatherMoves } from '../../data/sportWeather';
 import './SportBoard.css';
 
 const VIEWS = [
@@ -107,6 +110,9 @@ function PlanView({ week, current, todayKey, onWeek }) {
   const movedIds = items.filter((i) => i.movedFrom).map((i) => i.id);
   const ended = todayKey > shiftDateKey(weekStart(WEEK_COUNT - 1), 6);
   const [strava] = useStravaConnection();
+  const weather = useSportWeather();
+  const [weatherSetup, setWeatherSetup] = useState(false);
+  const hints = weatherMoves(days, weather.days, todayKey);
 
   return (
     <>
@@ -155,8 +161,10 @@ function PlanView({ week, current, todayKey, onWeek }) {
           </button>
         )}
         <StravaTool />
+        <WeatherTool open={weatherSetup} onToggle={() => setWeatherSetup((o) => !o)} />
       </div>
       <StravaNotice />
+      {weatherSetup && !weather.place && <WeatherSetup onDone={() => setWeatherSetup(false)} />}
       {arrange && (
         <p className="sp-hint sp-arrange-hint">
           Touche le jour où tu fais chaque séance ; le point marque le jour prévu. L’ultimate se déplace dans la Semaine.
@@ -170,6 +178,7 @@ function PlanView({ week, current, todayKey, onWeek }) {
             <h3 className="sp-day-name">
               {weekdayName(d.key)} <span>{shortDate(d.key)}</span>
               {d.key === todayKey && <em>aujourd’hui</em>}
+              {d.key >= todayKey && <WeatherChip w={weather.days[d.key]} />}
             </h3>
             {d.items.length === 0 ? (
               <p className="sp-rest">Repos</p>
@@ -182,6 +191,7 @@ function PlanView({ week, current, todayKey, onWeek }) {
                   weekKeys={weekKeys}
                   onMove={move}
                   arrange={arrange}
+                  hint={hints[item.id]}
                 />
               ))
             )}
@@ -238,6 +248,11 @@ function PlanView({ week, current, todayKey, onWeek }) {
           </div>
         ))}
       </Fold>
+      {weather.place && (
+        <Fold title="Météo">
+          <WeatherDetails />
+        </Fold>
+      )}
       {strava?.link && (
         <Fold title="Strava">
           <StravaDetails />

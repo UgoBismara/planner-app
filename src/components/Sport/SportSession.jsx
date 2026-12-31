@@ -1,17 +1,24 @@
 import { useState } from 'react';
 import { Check, ChevronDown, Play } from 'lucide-react';
 import { WARMUP, sessionExercises, swimLines, termsOf, videoUrl } from '../../data/sportPlan';
-import { parseDateKey } from '../../data/quests';
+import { parseDateKey, shiftDateKey } from '../../data/quests';
+import { dateKey } from '../../data/today';
 import Figure from '../Renfo/Figure';
 import { FIGURES } from './sportFigures';
 
 const LETTERS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 const weekday = (key) => parseDateKey(key).toLocaleDateString('fr-FR', { weekday: 'long' });
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const dayWord = (key) => {
+  const today = dateKey(new Date());
+  return key === today ? 'aujourd’hui' : key === shiftDateKey(today, 1) ? 'demain' : weekday(key);
+};
 
 // Une séance : la coche, le titre et le détail ; un tap ouvre l'explication. Avec onMove
 // et weekKeys (les 7 jours de sa semaine), une séance du programme change de jour ;
-// arrange : la rangée des jours est affichée sans ouvrir la séance.
-export function SessionRow({ item, onToggle, weekKeys, onMove, arrange = false }) {
+// arrange : la rangée des jours est affichée sans ouvrir la séance. hint : un jour plus beau
+// pour une séance dehors annoncée sous la pluie (weatherMoves), à prendre d'un geste.
+export function SessionRow({ item, onToggle, weekKeys, onMove, arrange = false, hint = null }) {
   const [open, setOpen] = useState(false);
   const detail = item.kind === 'ult' ? [item.hours, item.advice].filter(Boolean).join(' · ') : item.detail;
   const movable = Boolean(onMove && weekKeys) && item.kind !== 'ult';
@@ -47,6 +54,17 @@ export function SessionRow({ item, onToggle, weekKeys, onMove, arrange = false }
         </button>
         <ChevronDown size={16} className={`sp-chevron${open ? ' open' : ''}`} aria-hidden="true" />
       </div>
+      {hint && movable && !item.done && (
+        <p className="sp-wx-hint">
+          <span>
+            {cap(dayWord(hint.from))} : {hint.reason}. {cap(dayWord(hint.to))} s’annonce{' '}
+            {hint.better === 'good' ? 'beau' : 'meilleur'}.
+          </span>
+          <button type="button" onClick={() => onMove(item, hint.to)}>
+            Passer à {dayWord(hint.to)}
+          </button>
+        </p>
+      )}
       {arrange && picker}
       {open && (
         <>
