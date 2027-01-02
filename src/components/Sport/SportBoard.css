@@ -237,7 +237,13 @@
   outline-offset: 2px;
 }
 
-/* Plus précis que .sp-bonus, défini plus bas */
+/* Séance clé : à garder même quand la semaine déraille. Plus précis que .sp-bonus, défini plus bas */
+.sp-bonus.sp-key {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  color: var(--text-primary);
+}
+
 .sp-bonus.sp-moved {
   background: var(--accent-soft);
   color: var(--accent);

@@ -6,6 +6,8 @@ import { parseDateKey, shiftDateKey } from '../src/data/quests.js';
 import {
   CORE_LIST,
   EXERCISES,
+  IMPORTANCE,
+  LEVELS,
   PHASES,
   QUEST_OF_KIND,
   RACES,
@@ -20,6 +22,7 @@ import {
   planDay,
   planWeek,
   sessionExercises,
+  weekInfo,
   sportDoneDays,
   ultimateOn,
   weekIndexOf,
@@ -86,7 +89,7 @@ for (let key = SPORT_START; key <= SPORT_END; key = shiftDateKey(key, 1)) {
     counts[s.kind] = (counts[s.kind] ?? 0) + 1;
   }
   if (list) {
-    const line = day.sessions.map((s) => `${s.bonus ? '+' : ''}${s.title}`).join(' · ') || '—';
+    const line = day.sessions.map((s) => `${{ key: '!', bonus: '+' }[s.level] ?? ''}${s.title}`).join(' · ') || '—';
     console.log(`${key} S${day.week + 1}${day.ult ? ` [ultimate : ${day.ult}]` : ''} ${line}`);
   }
 }
@@ -106,6 +109,43 @@ const nordicOf = (key) => sessionExercises(planDay(key).sessions.find((s) => s.k
   ([key, dose]) => nordicOf(key) !== dose && fail(key, `Nordic ${nordicOf(key)} au lieu de ${dose}`),
 );
 if (weekIndexOf('2026-12-28') !== 0 || weekIndexOf('2027-01-03') !== 0 || weekIndexOf('2027-01-04') !== 1) fail('weekIndexOf', 'semaine fausse');
+
+// ── L'importance des séances ──
+// Clé : l'ultimate, la vitesse du mercredi, le renfo, la natation A du mardi, les courses, et
+// au printemps les sorties longues du bloc trail, l'eau libre et la répétition du vélo trip
+const keyCounts = Array(WEEK_COUNT).fill(0);
+for (let key = SPORT_START; key <= SPORT_END; key = shiftDateKey(key, 1)) {
+  const day = planDay(key);
+  const weekday = (parseDateKey(key).getDay() + 6) % 7;
+  for (const s of day.sessions) {
+    if (!LEVELS.includes(s.level)) fail(key, `« ${s.title} » sans niveau d’importance`);
+    if (s.bonus !== (s.level === 'bonus')) fail(key, `« ${s.title} » : bonus et niveau ne collent pas`);
+    if (!s.checkable && s.level === 'key') fail(key, `« ${s.title} » clé sans rien à cocher`);
+    const mustKey = s.kind === 'race' || s.kind === 'renfo' || s.swim?.slot === 'A' || /^Eau libre/.test(s.title);
+    if (mustKey && s.level !== 'key') fail(key, `« ${s.title} » devrait être clé`);
+    if (s.swim?.slot === 'B' && s.level === 'key') fail(key, 'la natation du vendredi n’est pas clé');
+    if (['core', 'rest', 'free'].includes(s.kind) && s.level === 'key') fail(key, `« ${s.title} » ne devrait pas être clé`);
+    if (s.level === 'key') keyCounts[day.week] += 1;
+    // Le mercredi des semaines sans course ni tournoi : la séance de vitesse, clé
+    const k = weekInfo(day.week).k;
+    if (weekday === 2 && (!k || k === 'l') && s.kind === 'run' && s.level !== 'key') fail(key, `la séance du mercredi « ${s.title} » devrait être clé`);
+  }
+}
+// Hors vélo trip, 2 à 5 séances clés par semaine (l'ultimate en plus) : assez pour tenir la
+// semaine, pas tant que tout devient clé. Une semaine de tournoi peut n'en avoir qu'une : le
+// tournoi est la clé.
+keyCounts.slice(0, 24).forEach((n, i) => (n < (weekInfo(i).k === 't' ? 1 : 2) || n > 5) && fail(`S${i + 1}`, `${n} séances clés`));
+const levelOf = (key, kind) => planDay(key).sessions.find((s) => s.kind === kind)?.level;
+[
+  ['2027-03-28', 'run', 'key', 'la sortie de 2 h 45 du bloc trail'],
+  ['2027-01-10', 'run', 'base', 'la sortie longue de janvier'],
+  ['2027-01-09', 'bike', 'base', 'le vélo du samedi'],
+  ['2027-05-01', 'bike', 'key', 'la répétition du vélo trip'],
+  ['2027-01-05', 'core', 'base', 'le gainage'],
+  ['2027-03-31', 'run', 'base', 'l’activation avant un tournoi'],
+  ['2027-01-06', 'run', 'key', 'les 30/30 du mercredi'],
+].forEach(([key, kind, level, what]) => levelOf(key, kind) !== level && fail(key, `${what} : ${levelOf(key, kind)} au lieu de ${level}`));
+if (IMPORTANCE.map((l) => l.id).join() !== LEVELS.join() || IMPORTANCE.some((l) => !l.text.trim())) fail('importance', 'explication incomplète');
 
 // ── Exercices et dessins ──
 for (const [id, ex] of Object.entries(EXERCISES)) {
@@ -165,6 +205,7 @@ const sat = ultimateOn(parseDateKey('2027-03-27'), '2027-03-26', { ...cal, recur
 const sun = ultimateOn(sunday13, '2027-03-27', { ...cal, recurring: [], weekData });
 if (sat.length !== 1 || !sat[0].done) fail('tournoi', 'tournoi du samedi absent, ou laser game pris pour de l’ultimate');
 if (sun.length !== 1 || sun[0].source.day !== 5 || !sun[0].title.endsWith('2e jour')) fail('tournoi', '2e jour du tournoi absent');
+if (u.some((x) => x.level !== 'key')) fail('ultimate', 'l’ultimate doit être clé');
 if (isUltimateEvent({ title: 'Impro' }) || !isUltimateEvent({ title: 'Hat de Noël' })) fail('ultimate', 'détection des titres');
 
 // ── Coches ──
@@ -226,5 +267,5 @@ if (errors.length) {
 }
 console.log(
   `✓ Sport : ${WEEK_COUNT} semaines (${SPORT_START} → ${SPORT_END}), ${checkable} séances à cocher ` +
-    `(${Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ')}), ${Object.keys(EXERCISES).length} exercices dessinés, ultimate, coches, déplacements et jours cochés vérifiés`,
+    `(${Object.entries(counts).map(([k, n]) => `${k} ${n}`).join(', ')}), ${Object.keys(EXERCISES).length} exercices dessinés, importance (${keyCounts.slice(0, 24).reduce((a, b) => a + b, 0)} séances clés), ultimate, coches, déplacements et jours cochés vérifiés`,
 );

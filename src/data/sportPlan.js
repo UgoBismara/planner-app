@@ -49,16 +49,32 @@ export const PHASES = [
 
 // La semaine type, et la version des semaines sans énergie
 export const WEEK_FRAME =
-  'Lundi l’ultimate mixte et jeudi l’open (à partir du 14 janvier), d’après ton planner. Mardi, le jour calme : natation et gainage. Mercredi, vitesse et appuis, ta séance de course. Vendredi, le renfo ultimate et la natation. Samedi le vélo, dimanche la sortie longue. Ce qui est marqué bonus se fait si l’envie est là.';
+  'Lundi l’ultimate mixte et jeudi l’open (à partir du 14 janvier), d’après ton planner. Mardi, le jour calme : natation et gainage. Mercredi, vitesse et appuis, ta séance de course. Vendredi, le renfo ultimate et la natation. Samedi le vélo, dimanche la sortie longue.';
 export const LOW_ENERGY_WEEK =
-  'Les semaines sans énergie : les deux ultimates, une natation, le renfo du vendredi et une sortie longue raccourcie. L’ultimate passe en premier, le reste attend.';
+  'Les semaines sans énergie : les séances clés seulement, raccourcies si besoin. L’ultimate passe en premier, le reste attend.';
+
+// L'importance des séances (2027-01-02) : la marque sur chaque séance, et quoi faire quand
+// elle saute. Les priorités de la saison : ultimate, tri, tenir le trail, vélo trip, 10 km.
+export const IMPORTANCE = [
+  {
+    id: 'key',
+    name: 'Clé',
+    text: 'Ce qui fait ta saison : l’ultimate, la séance de vitesse du mercredi, le renfo, la natation du mardi et les courses. Au printemps s’y ajoutent les sorties longues du bloc trail, l’eau libre avant le tri et la répétition du vélo trip. Une séance clé qui saute peut changer de jour dans sa semaine ; la vitesse et le renfo, pas la veille d’un ultimate.',
+  },
+  {
+    id: 'base',
+    name: 'Sans marque',
+    text: 'Le volume qui construit : le vélo, le gainage, la sortie longue hors bloc trail, la natation du vendredi, les enchaînements. Un jour chargé, une séance sans marque se raccourcit ; si elle saute, rien à rattraper.',
+  },
+  { id: 'bonus', name: 'Bonus', text: 'Si l’envie est là, et sans regret si ça saute.' },
+];
 
 export const RULES = [
   { title: 'L’ultimate passe en premier.', text: 'Une séance qui fatigue trop pour l’entraînement du lendemain se raccourcit, ou saute.' },
   { title: 'Les sprints se font frais.', text: 'En début de séance, juste après l’échauffement, jamais en fin de sortie.' },
   { title: 'Avant un tournoi, rien de dur dans les 3 jours.', text: 'Une activation courte le mercredi, repos la veille. Le lundi d’après est léger, ou repos.' },
   { title: 'Le mardi, c’est calme.', text: 'Natation tranquille et gainage, entre deux ultimates : le seul jour sans effort de la semaine.' },
-  { title: 'Une semaine qui déraille ne se rattrape pas.', text: 'On garde l’ultimate, la séance du mercredi et le renfo du vendredi, le reste saute.' },
+  { title: 'Une semaine qui déraille ne se rattrape pas.', text: 'On garde les séances clés, le reste saute.' },
   { title: 'Une semaine plus légère toutes les 4 à 5 semaines.', text: 'Elles sont déjà dans le plan, et les semaines de tournoi ou de course en font office.' },
   { title: 'Au-delà de 1 h 30, on mange en route.', text: 'Un gel ou une barre toutes les 30 à 40 min : pour le trail et le vélo trip, c’est un entraînement à part entière.' },
   { title: 'Les durées sont des repères.', text: 'Un jour de fatigue, on raccourcit.' },
@@ -92,59 +108,64 @@ export const AFTER_JUNE = [
 ];
 
 // ── Séances ─────────────────────────────────────────────────────────────────────
-// Une séance s'écrit « Titre|détail ». « + » devant : bonus, si l'envie est là.
+// Une séance s'écrit « Titre|détail ». Devant, son importance (2027-01-02) : « ! » clé, à
+// garder même quand la semaine déraille ; « + » bonus, si l'envie est là ; rien : le reste
+// du programme. Les courses sont toujours clés, l'ultimate du calendrier aussi.
 // « SWIM » : la séance du programme natation ce jour-là. « ~conseil » : un conseil pour
 // l'ultimate du calendrier ce jour-là (rien n'est ajouté s'il n'y a pas d'ultimate).
 // Le type de séance se déduit du titre (kindOf).
 const SWIM = 'SWIM';
+const SWIM_KEY = '!SWIM'; // la natation A du mardi : la technique, là où le tri se joue
 const SWIM_BONUS = '+SWIM';
 const FOOT = '+Footing|40 min EF';
 const CORE = 'Gainage et épaules|12 min : planche, gainage latéral, hollow, Y au sol';
-const renfo = (nordic) => `Renfo ultimate|30 min · Nordic ${nordic}`;
+const renfo = (nordic) => `!Renfo ultimate|30 min · Nordic ${nordic}`;
 const RENFO = renfo('3 × 6');
-const RENFO_SHORT = 'Renfo ultimate, version courte|15 min : Nordic 2 × 5, Copenhagen, Diver';
+const RENFO_SHORT = '!Renfo ultimate, version courte|15 min : Nordic 2 × 5, Copenhagen, Diver';
 const bike = (d) => `Vélo|${d} en Z2`;
 const long = (d) => `Sortie longue|${d}`;
+// Les sorties longues du bloc trail : ce sont elles qui font tenir les 30 à 35 km
+const trailLong = (d) => `!${long(d)}`;
 const rest = (d = '') => `Repos|${d}`;
 const FREE = 'Libre|';
 // Le mercredi : vitesse et appuis d'abord, jambes fraîches, puis la partie principale
 const APPUIS = '15 min EF, gammes, 6 démarrages de 15 m et 4 changements d’appui';
-const wed = (title, main, total) => `${title}|${APPUIS}, puis ${main}, 10 min EF · ${total}`;
+const wed = (title, main, total) => `!${title}|${APPUIS}, puis ${main}, 10 min EF · ${total}`;
 const ACTIVATION = 'Activation|15 min EF, gammes, 4 démarrages de 15 m, 4 changements d’appui, 4 lignes droites · 30 min';
 
 // d : du lundi au dimanche ; n : à noter ; k : r = course, t = tournoi, l = semaine plus légère
 const WEEKS = [
   // ── Fondations ──
   {
-    d: [[], [SWIM, CORE, FOOT], ['Footing + démarrages|40 min EF, puis 6 démarrages de 15 m en accélérant progressivement · 45 min'], [rest()], [renfo('2 × 4'), SWIM_BONUS], [bike('1 h')], [long('1 h 05 EF')]],
+    d: [[], [SWIM_KEY, CORE, FOOT], ['!Footing + démarrages|40 min EF, puis 6 démarrages de 15 m en accélérant progressivement · 45 min'], [rest()], [renfo('2 × 4'), SWIM_BONUS], [bike('1 h')], [long('1 h 05 EF')]],
     n: 'Semaine des fêtes, sans ultimate : le mixte reprend le lundi 4 janvier, l’open le jeudi 14. Nordic 2 × 4 et Copenhagen genou sur le canapé : les muscles s’y habituent sans courbatures.',
   },
   {
-    d: [[], [SWIM, CORE, FOOT], [wed('30/30', '2 séries de 8 × 30/30 à 3′35-3′40 (3 min de trot entre les séries)', '50 min')], [rest()], [renfo('2 × 5'), SWIM_BONUS], [bike('1 h 15')], [long('1 h 10 EF')]],
+    d: [[], [SWIM_KEY, CORE, FOOT], [wed('30/30', '2 séries de 8 × 30/30 à 3′35-3′40 (3 min de trot entre les séries)', '50 min')], [rest()], [renfo('2 × 5'), SWIM_BONUS], [bike('1 h 15')], [long('1 h 10 EF')]],
     n: 'À chaque ultimate, l’échauffement complet avant le premier sprint.',
   },
   {
-    d: [[], [SWIM, CORE], [wed('Côtes courtes', '8 côtes de 10 s à fond (retour en marchant)', '45 min')], [], [renfo('3 × 5'), SWIM_BONUS], [bike('1 h 30')], [long('1 h 15 EF')]],
+    d: [[], [SWIM_KEY, CORE], [wed('Côtes courtes', '8 côtes de 10 s à fond (retour en marchant)', '45 min')], [], [renfo('3 × 5'), SWIM_BONUS], [bike('1 h 30')], [long('1 h 15 EF')]],
     n: 'Jeudi, le premier open : le mardi devient le jour calme, sans footing.',
   },
   {
-    d: [[], [SWIM, CORE], [wed('Sprints répétés', '2 séries de 6 sprints de 30 m, un départ toutes les 25 s (4 min de trot entre les séries)', '50 min')], [], [RENFO, SWIM_BONUS], [bike('1 h 30')], [long('1 h 20 EF')]],
+    d: [[], [SWIM_KEY, CORE], [wed('Sprints répétés', '2 séries de 6 sprints de 30 m, un départ toutes les 25 s (4 min de trot entre les séries)', '50 min')], [], [RENFO, SWIM_BONUS], [bike('1 h 30')], [long('1 h 20 EF')]],
     n: 'Nordic 3 × 6 : on garde ce dosage toute la saison. Le Copenhagen passe le pied sur le canapé.',
   },
   {
-    d: [[], [SWIM, CORE], ['Fartlek|15 min EF, gammes, 10 × (1 min à 3′50, 1 min de trot), 10 min EF · 45 min'], [], [RENFO, SWIM_BONUS], [bike('1 h 15')], [long('1 h 10 EF')]],
+    d: [[], [SWIM_KEY, CORE], ['!Fartlek|15 min EF, gammes, 10 × (1 min à 3′50, 1 min de trot), 10 min EF · 45 min'], [], [RENFO, SWIM_BONUS], [bike('1 h 15')], [long('1 h 10 EF')]],
     n: 'Semaine plus légère, un tiers de moins : le corps assimile.',
     k: 'l',
   },
   // ── Vitesse et appuis ──
   {
-    d: [[], [SWIM, CORE], [wed('200 m', '10 × 200 m en 42 s environ (1 min de trot entre)', '50 min')], [], [RENFO, SWIM_BONUS], [bike('1 h 30')], [long('1 h 20 EF')]],
+    d: [[], [SWIM_KEY, CORE], [wed('200 m', '10 × 200 m en 42 s environ (1 min de trot entre)', '50 min')], [], [RENFO, SWIM_BONUS], [bike('1 h 30')], [long('1 h 20 EF')]],
     n: 'Un 200 m en 42 s, c’est 3′30 par km : plus vite que l’allure 10 km, pour la vitesse de l’ultimate.',
   },
   {
     d: [
       [],
-      [SWIM, RENFO_SHORT],
+      [SWIM_KEY, RENFO_SHORT],
       ['Rappel d’allure|15 min EF, gammes, 4 démarrages, puis 2 × 2 km à 4′10 (2 min de trot entre), 10 min EF · 45 min'],
       ['~en mode léger : 15 km samedi'],
       [rest()],
@@ -155,16 +176,16 @@ const WEEKS = [
     k: 'r',
   },
   {
-    d: [['~si les jambes ont récupéré du 15 km'], [SWIM, CORE], [wed('Sprints répétés', '2 séries de 6 sprints de 30 m, un départ toutes les 25 s (4 min de trot entre les séries)', '50 min')], [], [RENFO, SWIM_BONUS], [bike('1 h 30')], [long('1 h 20 EF, sur chemins')]],
+    d: [['~si les jambes ont récupéré du 15 km'], [SWIM_KEY, CORE], [wed('Sprints répétés', '2 séries de 6 sprints de 30 m, un départ toutes les 25 s (4 min de trot entre les séries)', '50 min')], [], [RENFO, SWIM_BONUS], [bike('1 h 30')], [long('1 h 20 EF, sur chemins')]],
   },
   {
-    d: [[], [SWIM, CORE], [wed('30/30', '2 séries de 10 × 30/30 à 3′35-3′40 (3 min de trot entre les séries)', '55 min')], [], [RENFO, SWIM_BONUS], [bike('1 h 30')], [long('1 h 30 de trail en EF, environ 400 m D+')]],
+    d: [[], [SWIM_KEY, CORE], [wed('30/30', '2 séries de 10 × 30/30 à 3′35-3′40 (3 min de trot entre les séries)', '55 min')], [], [RENFO, SWIM_BONUS], [bike('1 h 30')], [long('1 h 30 de trail en EF, environ 400 m D+')]],
     n: 'Dimanche : premiers dénivelés, pour préparer le trail.',
   },
   {
     d: [
       [],
-      [SWIM, RENFO_SHORT],
+      [SWIM_KEY, RENFO_SHORT],
       ['Rappel d’allure|15 min EF, gammes, 4 démarrages, puis 3 × 1000 m à 4′00-4′05 (2 min de trot entre), 10 min EF · 45 min'],
       ['~en mode léger : 10 km samedi'],
       [rest()],
@@ -176,26 +197,26 @@ const WEEKS = [
   },
   // ── Trail ──
   {
-    d: [[], [SWIM, CORE], [wed('Côtes', '8 × 1 min en montée à 8 sur 10 (retour en trottinant)', '50 min')], [], [RENFO, SWIM_BONUS], [bike('1 h 30')], [long('2 h de trail en EF, environ 600 m D+ ; on marche les montées raides')]],
+    d: [[], [SWIM_KEY, CORE], [wed('Côtes', '8 × 1 min en montée à 8 sur 10 (retour en trottinant)', '50 min')], [], [RENFO, SWIM_BONUS], [bike('1 h 30')], [trailLong('2 h de trail en EF, environ 600 m D+ ; on marche les montées raides')]],
     n: 'Descentes souples, à petits pas : ce sont elles qui fatiguent les cuisses.',
   },
   {
-    d: [[], [SWIM, CORE], [wed('Sprints répétés', '3 séries de 6 sprints de 30 m, un départ toutes les 25 s (4 min de trot entre les séries)', '55 min')], [], [RENFO, SWIM_BONUS], ['Enchaînement|vélo 1 h 15 en Z2, puis 15 min de course en EF juste après'], [long('2 h 15 de trail, environ 900 m D+ ; essayer gels, barres et boisson')]],
+    d: [[], [SWIM_KEY, CORE], [wed('Sprints répétés', '3 séries de 6 sprints de 30 m, un départ toutes les 25 s (4 min de trot entre les séries)', '55 min')], [], [RENFO, SWIM_BONUS], ['Enchaînement|vélo 1 h 15 en Z2, puis 15 min de course en EF juste après'], [trailLong('2 h 15 de trail, environ 900 m D+ ; essayer gels, barres et boisson')]],
     n: 'Samedi : ton premier enchaînement vélo → course, une étape de ta quête Triathlon S.',
   },
   {
-    d: [[], [SWIM, CORE], [wed('Seuil en montée', '4 × 5 min en montée régulière à l’effort du seuil (2 min de trot entre)', '55 min')], [], [RENFO, SWIM_BONUS], ['Vélo|1 h 15 en Z2, ou repos'], [long('2 h 45 de trail, 1 000 à 1 200 m D+, avec la tenue, le sac et le ravitaillement du jour J')]],
+    d: [[], [SWIM_KEY, CORE], [wed('Seuil en montée', '4 × 5 min en montée régulière à l’effort du seuil (2 min de trot entre)', '55 min')], [], [RENFO, SWIM_BONUS], ['Vélo|1 h 15 en Z2, ou repos'], [trailLong('2 h 45 de trail, 1 000 à 1 200 m D+, avec la tenue, le sac et le ravitaillement du jour J')]],
     n: 'La plus longue sortie du printemps : la répétition du trail.',
   },
   {
-    d: [[], [SWIM, RENFO_SHORT], [ACTIVATION], ['~en mode léger : tournoi samedi'], [rest('veille de tournoi')], [], []],
+    d: [[], [SWIM_KEY, RENFO_SHORT], [ACTIVATION], ['~en mode léger : tournoi samedi'], [rest('veille de tournoi')], [], []],
     n: 'Premier tournoi de la saison : on arrive frais. Le tournoi remplace la sortie longue.',
     k: 't',
   },
   {
     d: [
       ['~en mode léger ou repos : lendemain de tournoi, et le trail dimanche'],
-      [SWIM, CORE],
+      [SWIM_KEY, CORE],
       ['Footing + seuil|40 min EF, dont 3 × 3 min à 4′15-4′20'],
       ['~en mode léger : trail dimanche'],
       [rest()],
@@ -206,34 +227,34 @@ const WEEKS = [
   },
   // ── Tournois et triathlon S ──
   {
-    d: [['~plutôt repos : lendemain du trail'], [SWIM, CORE], ['Vélo|45 min très facile, ou repos'], ['~si descendre les escaliers ne fait plus mal aux cuisses'], [RENFO, SWIM_BONUS], ['Vélo|1 h 30 tranquille'], ['Footing|45 min EF']],
+    d: [['~plutôt repos : lendemain du trail'], [SWIM_KEY, CORE], ['Vélo|45 min très facile, ou repos'], ['~si descendre les escaliers ne fait plus mal aux cuisses'], [RENFO, SWIM_BONUS], ['Vélo|1 h 30 tranquille'], ['Footing|45 min EF']],
     n: 'Semaine de récupération : pas de course avant dimanche, et l’ultimate reprend quand les cuisses ont récupéré.',
     k: 'l',
   },
   {
-    d: [[], [SWIM, CORE], [wed('Sprints répétés', '2 séries de 8 sprints de 30 m, un départ toutes les 25 s (4 min de trot entre les séries)', '55 min')], [], [RENFO, SWIM], ['Vélo|2 h en Z2, dont 3 × 8 min en tempo (5 min tranquille entre)'], [long('1 h 15 EF')]],
+    d: [[], [SWIM_KEY, CORE], [wed('Sprints répétés', '2 séries de 8 sprints de 30 m, un départ toutes les 25 s (4 min de trot entre les séries)', '55 min')], [], [RENFO, SWIM], ['Vélo|2 h en Z2, dont 3 × 8 min en tempo (5 min tranquille entre)'], [long('1 h 15 EF')]],
     n: 'Le triathlon prend le relais : la natation du vendredi n’est plus un bonus. Inscription au tri de Laffrey, si ce n’est pas déjà fait (triathlon-laffrey.fr).',
   },
   {
-    d: [[], [SWIM, CORE], [wed('30/30', '2 séries de 10 × 30/30 à 3′35-3′40 (3 min de trot entre les séries)', '55 min')], [], [RENFO, SWIM], ['Vélo|répétition du vélo trip, jour 1 : 100 km en Z2 avec tout le matériel, et la nuit dehors (bivouac ou camping)'], ['Vélo|répétition du vélo trip, jour 2 : 70 à 80 km chargé, tranquille']],
+    d: [[], [SWIM_KEY, CORE], [wed('30/30', '2 séries de 10 × 30/30 à 3′35-3′40 (3 min de trot entre les séries)', '55 min')], [], [RENFO, SWIM], ['!Vélo|répétition du vélo trip, jour 1 : 100 km en Z2 avec tout le matériel, et la nuit dehors (bivouac ou camping)'], ['!Vélo|répétition du vélo trip, jour 2 : 70 à 80 km chargé, tranquille']],
     n: 'Ce week-end, la répétition du vélo trip : deux jours chargé, avec une nuit dehors. Tente, réchaud, sacoches, réparations : tout ce qui manque se voit là. Pas de sortie longue en course cette semaine.',
   },
   {
-    d: [[], [SWIM, CORE], [wed('200 m', '10 × 200 m en 42 s environ (1 min de trot entre)', '50 min')], [], [RENFO, SWIM], ['Enchaînement|vélo 1 h 45 en Z2, puis 20 min de course à 4′10-4′15 dès la 5e minute'], ['Eau libre + footing|1re sortie en lac si un lac surveillé ouvre (15 à 20 min), puis 45 min EF']],
+    d: [[], [SWIM_KEY, CORE], [wed('200 m', '10 × 200 m en 42 s environ (1 min de trot entre)', '50 min')], [], [RENFO, SWIM], ['Enchaînement|vélo 1 h 45 en Z2, puis 20 min de course à 4′10-4′15 dès la 5e minute'], ['!Eau libre + footing|1re sortie en lac si un lac surveillé ouvre (15 à 20 min), puis 45 min EF']],
     n: 'Après le vélo, les 5 premières minutes de course paraissent lourdes : ça passe. Eau libre : jamais seul, combinaison, bonnet voyant.',
   },
   {
-    d: [[], [SWIM, RENFO_SHORT], [ACTIVATION], ['~en mode léger : tournoi samedi'], [rest('veille de tournoi')], [], []],
+    d: [[], [SWIM_KEY, RENFO_SHORT], [ACTIVATION], ['~en mode léger : tournoi samedi'], [rest('veille de tournoi')], [], []],
     n: 'Semaine de tournoi : l’enchaînement attendra.',
     k: 't',
   },
   {
-    d: [['~en mode léger : lendemain de tournoi'], [SWIM, CORE], ['Activation + allure tri|15 min EF, gammes, 4 démarrages, puis 4 × 4 min à 4′10-4′15 (2 min de trot entre), 10 min EF · 45 min'], ['~en mode léger : tournoi samedi'], [rest('veille de tournoi')], [], []],
+    d: [['~en mode léger : lendemain de tournoi'], [SWIM_KEY, CORE], ['Activation + allure tri|15 min EF, gammes, 4 démarrages, puis 4 × 4 min à 4′10-4′15 (2 min de trot entre), 10 min EF · 45 min'], ['~en mode léger : tournoi samedi'], [rest('veille de tournoi')], [], []],
     n: 'Deux tournois de suite : semaine d’entretien.',
     k: 't',
   },
   {
-    d: [['~si les jambes ont récupéré des tournois'], [SWIM, CORE], [wed('Allure tri', '3 × 2 km à 4′10-4′15 (2 min de trot entre)', '55 min')], [], [RENFO, SWIM], ['Enchaînement|vélo 1 h 15 dont 20 min en tempo, puis 25 min de course dont 10 min à 4′10-4′15'], ['Eau libre + footing|20 à 30 min de nage en lac, puis 45 min EF']],
+    d: [['~si les jambes ont récupéré des tournois'], [SWIM_KEY, CORE], [wed('Allure tri', '3 × 2 km à 4′10-4′15 (2 min de trot entre)', '55 min')], [], [RENFO, SWIM], ['Enchaînement|vélo 1 h 15 dont 20 min en tempo, puis 25 min de course dont 10 min à 4′10-4′15'], ['!Eau libre + footing|20 à 30 min de nage en lac, puis 45 min EF']],
     n: 'Dernière grosse semaine avant le tri et le N1. Regarder le profil du parcours vélo et l’aire de transition.',
   },
   {
@@ -251,7 +272,7 @@ const WEEKS = [
   },
   // ── N1 open ──
   {
-    d: [['~en mode léger : 2 jours après le tri'], [SWIM, CORE], [ACTIVATION], ['~en mode léger : N1 samedi'], [rest('veille du N1')], [], []],
+    d: [['~en mode léger : 2 jours après le tri'], [SWIM_KEY, CORE], [ACTIVATION], ['~en mode léger : N1 samedi'], [rest('veille du N1')], [], []],
     n: 'Le N1 open, l’objectif de la saison : rien de dur cette semaine, du sommeil, et l’échauffement complet avant chaque match. Le vélo trip part lundi : sacoches faites avant le tournoi, pour n’avoir rien à préparer dimanche soir.',
     k: 't',
   },
@@ -299,9 +320,14 @@ export const isCheckable = (kind) => kind !== 'rest' && kind !== 'free';
 
 const swimPhaseShort = (s) => SWIM_PHASES.find((p) => p.id === s.phase)?.short ?? '';
 
+// L'importance d'une séance : level key (clé), base ou bonus, d'après la marque devant elle
+const MARKS = { '!': 'key', '+': 'bonus' };
+export const LEVELS = ['key', 'base', 'bonus'];
+
 const toSession = (spec, key) => {
-  const bonus = spec.startsWith('+');
-  const text = bonus ? spec.slice(1) : spec;
+  const mark = MARKS[spec[0]] ?? null;
+  const text = mark ? spec.slice(1) : spec;
+  const bonus = mark === 'bonus';
   if (text === SWIM) {
     const sw = sessionOn(key);
     return {
@@ -309,6 +335,7 @@ const toSession = (spec, key) => {
       key,
       kind: 'swim',
       bonus,
+      level: mark ?? 'base',
       title: sw ? `Natation ${sw.slot} · ${sw.title}` : 'Natation',
       detail: sw ? `12 h · ${sw.test ? 'test' : `${sw.volume} m`} · phase ${swimPhaseShort(sw)} du programme natation` : '12 h',
       swim: sw,
@@ -323,6 +350,7 @@ const toSession = (spec, key) => {
     key,
     kind,
     bonus,
+    level: mark ?? (kind === 'race' ? 'key' : 'base'),
     title,
     detail,
     exercises: kind === 'renfo' ? (/version courte/.test(title) ? RENFO_SHORT_LIST : RENFO_LIST) : kind === 'core' ? CORE_LIST : null,
@@ -405,6 +433,7 @@ export function ultimateOn(date, isoDay, { weekData, recurring = [], exceptions 
   const item = (id, e, done, source, suffix = '') => ({
     id: `ult:${id}`,
     kind: 'ult',
+    level: 'key',
     title: `${e.title}${suffix}`,
     time: e.time || '',
     hours: hours(e),

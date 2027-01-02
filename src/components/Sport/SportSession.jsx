@@ -15,7 +15,7 @@ const dayWord = (key) => {
   return key === today ? 'aujourd’hui' : key === shiftDateKey(today, 1) ? 'demain' : weekday(key);
 };
 
-// Une séance : la coche, le titre et le détail ; un tap ouvre l'explication. Avec onMove
+// Une séance : la coche, le titre (marqué clé ou bonus) et le détail ; un tap ouvre l'explication. Avec onMove
 // et weekKeys (les 7 jours de sa semaine), une séance du programme change de jour ;
 // arrange : la rangée des jours est affichée sans ouvrir la séance. hint (weatherHints) : pour
 // une séance dehors sous la pluie, ses créneaux au sec du jour, ou un autre jour à prendre
@@ -48,6 +48,7 @@ export function SessionRow({ item, onToggle, weekKeys, onMove, arrange = false, 
         <button type="button" className="sp-item-main" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
           <span className="sp-item-title">
             {item.title}
+            {item.level === 'key' && <em className="sp-bonus sp-key">clé</em>}
             {item.bonus && <em className="sp-bonus">bonus</em>}
             {item.movedFrom && <em className="sp-bonus sp-moved">prévue {weekday(item.movedFrom)}</em>}
             {item.strava && <em className="sp-bonus sp-strava">Strava</em>}

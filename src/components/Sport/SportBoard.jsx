@@ -5,6 +5,7 @@ import {
   AFTER_JUNE,
   CORE_LIST,
   EXERCISES,
+  IMPORTANCE,
   ISCHIO_NOTE,
   ISCHIO_SIGNALS,
   LOW_ENERGY_WEEK,
@@ -211,6 +212,15 @@ function PlanView({ week, current, todayKey, onWeek }) {
       <Fold title="La semaine type">
         <p>{WEEK_FRAME}</p>
         <p>{LOW_ENERGY_WEEK}</p>
+      </Fold>
+      <Fold title="L’importance des séances">
+        <ul className="sp-rules">
+          {IMPORTANCE.map((l) => (
+            <li key={l.id}>
+              <strong>{l.name}.</strong> {l.text}
+            </li>
+          ))}
+        </ul>
       </Fold>
       <Fold title="Les règles du jeu">
         <ul className="sp-rules">
