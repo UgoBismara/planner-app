@@ -27,10 +27,11 @@ const QuizBoard = lazy(() => import('./components/Quiz/QuizBoard'));
 const TABS = [
   { id: 'today', label: 'Aujourd’hui', bar: true, primary: true },
   { id: 'week', label: 'Semaine', bar: true, primary: true },
-  // Rangés dans « Plus » sur ordinateur (tri du 2026-12-03)
   // Tout le sport de la saison 2027 (2026-12-29) : il remplace les onglets Natation et Renfo,
-  // retirés des menus. Leur code (components/Swim, components/Renfo) est gardé.
-  { id: 'sport', label: 'Sport', primary: true },
+  // retirés des menus. Leur code (components/Swim, components/Renfo) est gardé. Dans la barre
+  // du haut sur ordinateur depuis le 2027-01-02.
+  { id: 'sport', label: 'Sport', bar: true, primary: true },
+  // Rangés dans « Plus » sur ordinateur (tri du 2026-12-03)
   // Blind test Spotify à écouter en courant (2026-12-22)
   { id: 'blindtest', label: 'Blind test' },
   // Quiz à l'oreille en courant : culture générale et calcul mental (2026-12-23)
